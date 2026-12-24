@@ -145,7 +145,30 @@ class _OnyxSdkPenAreaState extends State<OnyxSdkPenArea>
     _scheduleUpdate();
   }
 
-  void _onViewportMoved() => _invoke('viewportMoved', null);
+  /// Whether the viewport has moved since the pen was last near the screen.
+  var _hasMoved = false;
+
+  void _onViewportMoved() {
+    _hasMoved = true;
+    _invoke('viewportMoved', null);
+  }
+
+  /// Tells the platform side about the pen even while raw drawing is paused,
+  /// so that it can be brought back early.
+  void _onPointer(PointerEvent event) {
+    if (event.kind != .stylus) return;
+    switch (event) {
+      case PointerHoverEvent():
+        if (!_hasMoved) return;
+        _hasMoved = false;
+        _invoke('penNear', null);
+      case PointerDownEvent():
+        _hasMoved = false;
+        _invoke('penDown', null);
+      case PointerUpEvent() || PointerCancelEvent():
+        _invoke('penUp', null);
+    }
+  }
 
   @override
   void didUpdateWidget(OnyxSdkPenArea oldWidget) {
@@ -189,24 +212,30 @@ class _OnyxSdkPenAreaState extends State<OnyxSdkPenArea>
   @override
   Widget build(BuildContext context) {
     if (!isOnyxDevice) return widget.child;
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        // The Onyx SDK reads the stylus directly, so this view
-        // must not take any touches away from Flutter.
-        IgnorePointer(
-          child: Opacity(
-            opacity: 0,
-            child: AndroidView(
-              viewType: viewType,
-              creationParams: creationParams,
-              creationParamsCodec: const StandardMessageCodec(),
-              onPlatformViewCreated: _onPlatformViewCreated,
+    return Listener(
+      onPointerHover: _onPointer,
+      onPointerDown: _onPointer,
+      onPointerUp: _onPointer,
+      onPointerCancel: _onPointer,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          // The Onyx SDK reads the stylus directly, so this view
+          // must not take any touches away from Flutter.
+          IgnorePointer(
+            child: Opacity(
+              opacity: 0,
+              child: AndroidView(
+                viewType: viewType,
+                creationParams: creationParams,
+                creationParamsCodec: const StandardMessageCodec(),
+                onPlatformViewCreated: _onPlatformViewCreated,
+              ),
             ),
           ),
-        ),
-        widget.child,
-      ],
+          widget.child,
+        ],
+      ),
     );
   }
 }

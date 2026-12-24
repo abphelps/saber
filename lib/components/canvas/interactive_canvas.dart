@@ -740,18 +740,7 @@ class _InteractiveCanvasViewerState extends State<InteractiveCanvasViewer>
   // Handle the start of a gesture. All of pan, scale, and rotate are handled
   // with GestureDetector's scale gesture.
   void _onScaleStart(ScaleStartDetails details) {
-    if (_controller.isAnimating) {
-      _controller.stop();
-      _controller.reset();
-      _animation?.removeListener(_handleInertiaAnimation);
-      _animation = null;
-    }
-    if (_scaleController.isAnimating) {
-      _scaleController.stop();
-      _scaleController.reset();
-      _scaleAnimation?.removeListener(_handleScaleAnimation);
-      _scaleAnimation = null;
-    }
+    _stopInertia();
 
     _gestureType = null;
     _currentAxis = null;
@@ -966,6 +955,26 @@ class _InteractiveCanvasViewerState extends State<InteractiveCanvasViewer>
     }
   }
 
+  void _stopInertia() {
+    if (_controller.isAnimating) {
+      _controller.stop();
+      _controller.reset();
+      _animation?.removeListener(_handleInertiaAnimation);
+      _animation = null;
+    }
+    if (_scaleController.isAnimating) {
+      _scaleController.stop();
+      _scaleController.reset();
+      _scaleAnimation?.removeListener(_handleScaleAnimation);
+      _scaleAnimation = null;
+    }
+  }
+
+  // Hold the page still as soon as a pen is about to write on it.
+  void _onPointerHover(PointerHoverEvent event) {
+    if (PenPriority.isPen(event)) _stopInertia();
+  }
+
   // Handle mousewheel and web trackpad scroll events.
   void _receivedPointerSignal(PointerSignalEvent event) {
     final Offset local = event.localPosition;
@@ -1152,6 +1161,7 @@ class _InteractiveCanvasViewerState extends State<InteractiveCanvasViewer>
     return Listener(
       key: _parentKey,
       onPointerSignal: _receivedPointerSignal,
+      onPointerHover: _onPointerHover,
       child: RawGestureDetector(
         behavior: HitTestBehavior.opaque, // Necessary when panning off screen.
         gestures: {

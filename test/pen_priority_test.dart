@@ -114,6 +114,24 @@ void main() {
     expect(log.last, 'end');
   });
 
+  testWidgets('A pen coming near stops the page gliding', (tester) async {
+    await pumpCanvas(tester);
+    final finger = await drag(tester, const Offset(400, 500), .touch);
+    await finger.up(timeStamp: time);
+    await tester.pump(const Duration(milliseconds: 16));
+    final duringGlide = scrollY();
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(scrollY(), lessThan(duringGlide));
+
+    final pen = await tester.createGesture(kind: .stylus);
+    await pen.addPointer(location: const Offset(400, 200));
+    await pen.moveTo(const Offset(400, 210));
+    final stopped = scrollY();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(scrollY(), stopped);
+    await pen.removePointer();
+  });
+
   testWidgets('A hand that lands during a stroke is ignored', (tester) async {
     await pumpCanvas(tester);
     final pen = await drag(tester, const Offset(400, 250), .stylus);
@@ -167,8 +185,8 @@ void main() {
       final penPriority = PenPriority(isEnabled: () => isEnabled);
       expect(penPriority.shouldIgnore(touchAt(0)), isFalse);
       penPriority.onPointerEvent(hoverAt(1000));
-      expect(penPriority.shouldIgnore(touchAt(1400)), isTrue);
-      expect(penPriority.shouldIgnore(touchAt(1600)), isFalse);
+      expect(penPriority.shouldIgnore(touchAt(1300)), isTrue);
+      expect(penPriority.shouldIgnore(touchAt(1500)), isFalse);
     });
 
     test('ignores nothing when turned off', () {

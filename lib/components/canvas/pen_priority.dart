@@ -8,7 +8,7 @@ class PenPriority {
   final bool Function() isEnabled;
 
   /// How long after the pen was last seen that touches are still ignored.
-  static const penTimeout = Duration(milliseconds: 500);
+  static const penTimeout = Duration(milliseconds: 400);
 
   static bool isPen(PointerEvent event) =>
       event.kind == PointerDeviceKind.stylus ||

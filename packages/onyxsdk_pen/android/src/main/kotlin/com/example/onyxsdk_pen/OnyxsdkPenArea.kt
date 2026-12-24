@@ -346,6 +346,34 @@ internal class OnyxsdkPenArea(context: Context, messenger: BinaryMessenger, id: 
         showPage()
     }
 
+    /** Gets the pen ready early when it arrives during or just after a scroll. */
+    private fun onPenNear() {
+        if (!isOpen || !isMoving) return
+        handler.removeCallbacks(stopMoving)
+        endMoving()
+    }
+
+    /**
+     * Brings raw drawing back at once if it was paused when the pen touched.
+     * Live ink matters more than a clean page, which is shown after the stroke.
+     */
+    private fun onFlutterPenDown() {
+        if (!isOpen || strokeStyle == StrokeStyle.Disabled) return
+        // The SDK doesn't report a stroke that began while it was paused.
+        onPenDown()
+        if (!isMoving && !isShowingPage) return
+        handler.removeCallbacks(stopMoving)
+        handler.removeCallbacks(resumePen)
+        if (isMoving) EpdController.clearTransientUpdate(true)
+        isMoving = false
+        isShowingPage = false
+        applyPen()
+    }
+
+    private fun onFlutterPenUp() {
+        if (isOpen && isPenDown) onPenUp()
+    }
+
     companion object {
         /** How long a page takes to reach the screen with raw drawing off. */
         private const val SHOW_PAGE_MS = 300L
@@ -394,6 +422,15 @@ internal class OnyxsdkPenArea(context: Context, messenger: BinaryMessenger, id: 
             result.success(null)
         } else if (call.method == "viewportMoved") {
             onViewportMoved()
+            result.success(null)
+        } else if (call.method == "penNear") {
+            onPenNear()
+            result.success(null)
+        } else if (call.method == "penDown") {
+            onFlutterPenDown()
+            result.success(null)
+        } else if (call.method == "penUp") {
+            onFlutterPenUp()
             result.success(null)
         } else if (call.method == "setDraw") {
             setDraw(call.arguments<Boolean>()!!)
