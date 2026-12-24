@@ -520,8 +520,13 @@ class EditorState extends State<Editor> {
   int? dragPageIndex;
   PointerDeviceKind? currentPointerKind;
   double? currentPressure;
+  bool isPenGesture() =>
+      currentPointerKind == .stylus || currentPointerKind == .invertedStylus;
   bool isDrawGesture(ScaleStartDetails details) {
     if (coreInfo.readOnly) return false;
+
+    // A lone pen is always a new stroke, even if a hand touched down first
+    if (details.pointerCount == 1 && isPenGesture()) lastSeenPointerCount = 0;
 
     CanvasImage.activeListener
         .notifyListenersPlease(); // un-select active image
@@ -1439,6 +1444,7 @@ class EditorState extends State<Editor> {
       key: _canvasGestureDetectorKey,
       filePath: coreInfo.filePath,
       isDrawGesture: isDrawGesture,
+      isPenGesture: isPenGesture,
       onInteractionEnd: onInteractionEnd,
       onDrawStart: onDrawStart,
       onDrawUpdate: onDrawUpdate,

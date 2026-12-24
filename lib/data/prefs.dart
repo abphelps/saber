@@ -319,6 +319,13 @@ class Stows {
     100,
     volatile: !_isOnMainIsolate,
   );
+
+  /// Whether touches are ignored while the pen is on or near the page.
+  final ignoreTouchWhileWriting = PlainStow(
+    'ignoreTouchWhileWriting',
+    true,
+    volatile: !_isOnMainIsolate,
+  );
   final templateLineStyle = PlainStow(
     'templateLineStyle',
     TemplateLineStyle.black2,

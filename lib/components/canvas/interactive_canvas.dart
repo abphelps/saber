@@ -17,6 +17,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:saber/components/canvas/pen_priority.dart';
 import 'package:vector_math/vector_math_64.dart' show Matrix4, Quad, Vector3;
 
 typedef InteractiveCanvasViewerWidgetBuilder = Widget Function(
@@ -38,6 +39,8 @@ class InteractiveCanvasViewer extends StatefulWidget {
     this.maxScale = 2.5,
     this.minScale = 0.8,
     this.isDrawGesture,
+    this.isPenGesture,
+    this.penPriority,
     this.interactionEndFrictionCoefficient = kDrag,
     this.onInteractionEnd,
     this.onDrawEnd,
@@ -85,6 +88,8 @@ class InteractiveCanvasViewer extends StatefulWidget {
     this.maxScale = 2.5,
     this.minScale = 0.8,
     this.isDrawGesture,
+    this.isPenGesture,
+    this.penPriority,
     this.interactionEndFrictionCoefficient = kDrag,
     this.onInteractionEnd,
     this.onDrawEnd,
@@ -336,6 +341,15 @@ class InteractiveCanvasViewer extends StatefulWidget {
 
   /// A function to distinguish a draw gesture and a pan/zoom gesture.
   final bool Function(ScaleStartDetails scaleDetails)? isDrawGesture;
+
+  /// Whether the current gesture is made with a pen.
+  ///
+  /// A pen never pans the canvas. If it starts off the page, it starts
+  /// drawing once it reaches somewhere [isDrawGesture] allows.
+  final bool Function()? isPenGesture;
+
+  /// Which touches to ignore while the user is writing.
+  final PenPriority? penPriority;
 
   /// Called when any gesture ends.
   final GestureScaleEndCallback? onInteractionEnd;
@@ -720,6 +734,9 @@ class _InteractiveCanvasViewerState extends State<InteractiveCanvasViewer>
 
   bool isCurrentGestureADrawGesture = false;
 
+  /// Whether this gesture is a pen that hasn't started drawing.
+  bool _isIdlePenGesture = false;
+
   // Handle the start of a gesture. All of pan, scale, and rotate are handled
   // with GestureDetector's scale gesture.
   void _onScaleStart(ScaleStartDetails details) {
@@ -746,11 +763,28 @@ class _InteractiveCanvasViewerState extends State<InteractiveCanvasViewer>
       isCurrentGestureADrawGesture = true;
       widget.onDrawStart?.call(details);
     }
+    _isIdlePenGesture =
+        !isCurrentGestureADrawGesture &&
+        details.pointerCount == 1 &&
+        (widget.isPenGesture?.call() ?? false);
   }
 
   // Handle an update to an ongoing gesture. All of pan, scale, and rotate are
   // handled with GestureDetector's scale gesture.
   void _onScaleUpdate(ScaleUpdateDetails details) {
+    if (_isIdlePenGesture) {
+      final startDetails = ScaleStartDetails(
+        focalPoint: details.focalPoint,
+        localFocalPoint: details.localFocalPoint,
+        pointerCount: details.pointerCount,
+      );
+      if (!(widget.isDrawGesture?.call(startDetails) ?? false)) return;
+      _isIdlePenGesture = false;
+      isCurrentGestureADrawGesture = true;
+      widget.onDrawStart?.call(startDetails);
+      return;
+    }
+
     final double scale = _transformer.value.getMaxScaleOnAxis();
     _scaleAnimationFocalPoint = details.localFocalPoint;
     final Offset focalPointScene = _transformer.toScene(
@@ -850,6 +884,10 @@ class _InteractiveCanvasViewerState extends State<InteractiveCanvasViewer>
     if (isCurrentGestureADrawGesture) {
       isCurrentGestureADrawGesture = false;
       return widget.onDrawEnd?.call(details);
+    }
+    if (_isIdlePenGesture) {
+      _isIdlePenGesture = false;
+      return;
     }
 
     _scaleStart = null;
@@ -1114,13 +1152,27 @@ class _InteractiveCanvasViewerState extends State<InteractiveCanvasViewer>
     return Listener(
       key: _parentKey,
       onPointerSignal: _receivedPointerSignal,
-      child: GestureDetector(
+      child: RawGestureDetector(
         behavior: HitTestBehavior.opaque, // Necessary when panning off screen.
-        onScaleEnd: _onScaleEnd,
-        onScaleStart: _onScaleStart,
-        onScaleUpdate: _onScaleUpdate,
-        trackpadScrollCausesScale: widget.trackpadScrollCausesScale,
-        trackpadScrollToScaleFactor: Offset(0, -1 / widget.scaleFactor),
+        gestures: {
+          PenPriorityScaleGestureRecognizer:
+              GestureRecognizerFactoryWithHandlers<
+                PenPriorityScaleGestureRecognizer
+              >(
+                () => PenPriorityScaleGestureRecognizer(debugOwner: this),
+                (instance) => instance
+                  ..penPriority = widget.penPriority
+                  ..onStart = _onScaleStart
+                  ..onUpdate = _onScaleUpdate
+                  ..onEnd = _onScaleEnd
+                  ..gestureSettings = MediaQuery.maybeGestureSettingsOf(context)
+                  ..trackpadScrollCausesScale = widget.trackpadScrollCausesScale
+                  ..trackpadScrollToScaleFactor = Offset(
+                    0,
+                    -1 / widget.scaleFactor,
+                  ),
+              ),
+        },
         child: child,
       ),
     );

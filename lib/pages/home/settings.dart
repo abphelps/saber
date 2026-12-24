@@ -541,6 +541,12 @@ class _SettingsPageState extends State<SettingsPage> {
                     ShapePen.debounceDuration = ShapePen.getDebounceFromPref();
                   },
                 ),
+                SettingsSwitch(
+                  title: 'Ignore hand while writing',
+                  subtitle: "Touches don't scroll while the pen is in use",
+                  icon: Icons.back_hand_outlined,
+                  pref: stows.ignoreTouchWhileWriting,
+                ),
                 SettingsDropdown(
                   title: 'Highlighter strength',
                   subtitle: 'How strong highlights look on the page',

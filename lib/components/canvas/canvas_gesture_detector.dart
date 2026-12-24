@@ -9,6 +9,7 @@ import 'package:keybinder/keybinder.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:saber/components/canvas/hud/canvas_hud.dart';
 import 'package:saber/components/canvas/interactive_canvas.dart';
+import 'package:saber/components/canvas/pen_priority.dart';
 import 'package:saber/data/editor/page.dart';
 import 'package:saber/data/extensions/change_notifier_extensions.dart';
 import 'package:saber/data/extensions/matrix4_extensions.dart';
@@ -21,6 +22,7 @@ class CanvasGestureDetector extends StatefulWidget {
     super.key,
     required this.filePath,
     required this.isDrawGesture,
+    required this.isPenGesture,
     this.onInteractionEnd,
     required this.onDrawStart,
     required this.onDrawUpdate,
@@ -43,6 +45,9 @@ class CanvasGestureDetector extends StatefulWidget {
   final String filePath;
 
   final bool Function(ScaleStartDetails scaleDetails) isDrawGesture;
+
+  /// Whether the current gesture is made with a pen, which never scrolls.
+  final bool Function() isPenGesture;
   final ValueChanged<ScaleEndDetails>? onInteractionEnd;
   final ValueChanged<ScaleStartDetails> onDrawStart;
   final ValueChanged<ScaleUpdateDetails> onDrawUpdate;
@@ -406,7 +411,14 @@ class CanvasGestureDetectorState extends State<CanvasGestureDetector> {
         transformation;
   }
 
+  final _penPriority = PenPriority(
+    isEnabled: () => stows.ignoreTouchWhileWriting.value,
+  );
+
   void _listenerPointerEvent(PointerEvent event) {
+    _penPriority.onPointerEvent(event);
+    if (_penPriority.isIgnored(event)) return;
+
     final isStylus =
         event.kind == PointerDeviceKind.stylus ||
         event.kind == PointerDeviceKind.invertedStylus;
@@ -442,6 +454,7 @@ class CanvasGestureDetectorState extends State<CanvasGestureDetector> {
   var stylusButtonWasPressed = false;
 
   void _listenerPointerHoverEvent(PointerEvent event) {
+    _penPriority.onPointerEvent(event);
     if (event.kind != .stylus && event.kind != .invertedStylus) return;
 
     // Apparently flutter synthesizes a hover event on pointer down,
@@ -465,6 +478,10 @@ class CanvasGestureDetectorState extends State<CanvasGestureDetector> {
   }
 
   void _listenerPointerUpEvent(PointerEvent event) {
+    final isIgnored = _penPriority.isIgnored(event);
+    _penPriority.onPointerEvent(event);
+    if (isIgnored) return;
+
     widget.updatePointerData(event.kind, null);
     if (stylusButtonWasPressed) {
       stylusButtonWasPressed = false;
@@ -482,6 +499,7 @@ class CanvasGestureDetectorState extends State<CanvasGestureDetector> {
           onPointerDown: _listenerPointerEvent,
           onPointerMove: _listenerPointerEvent,
           onPointerUp: _listenerPointerUpEvent,
+          onPointerCancel: _penPriority.onPointerEvent,
           onPointerHover: _listenerPointerHoverEvent,
           child: GestureDetector(
             child: LayoutBuilder(
@@ -507,6 +525,8 @@ class CanvasGestureDetectorState extends State<CanvasGestureDetector> {
                   transformationController: widget._transformationController,
 
                   isDrawGesture: widget.isDrawGesture,
+                  isPenGesture: widget.isPenGesture,
+                  penPriority: _penPriority,
                   onInteractionEnd: widget.onInteractionEnd,
                   onDrawStart: widget.onDrawStart,
                   onDrawUpdate: widget.onDrawUpdate,

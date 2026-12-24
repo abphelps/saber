@@ -98,8 +98,8 @@ class OnyxPenOverlay extends StatelessWidget {
           strokeStyle: isCurrentRoute ? _strokeStyle : OnyxStrokeStyle.disabled,
           strokeColor: tool is Pen ? tool.color : Colors.black,
           strokeWidth: _strokeWidth(
-            constraints.maxWidth /
-                pageWidth *
+            // Pages are never stretched to fill a wider canvas
+            min(1, constraints.maxWidth / pageWidth) *
                 transformationController.value.approxScale *
                 devicePixelRatio,
           ),
