@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:onyxsdk_pen/onyxsdk_pen.dart';
 import 'package:saber/data/extensions/matrix4_extensions.dart';
@@ -49,7 +51,15 @@ class OnyxPenOverlay extends StatelessWidget {
     final tool = currentTool;
     if (tool is! Pen) return 3;
 
-    return tool.options.size * pixelsPerPageUnit;
+    final width = tool.options.size * pixelsPerPageUnit;
+    if (tool.toolId == ToolId.fountainPen) {
+      // The Onyx brush draws `2 * width * sqrt(pressure)`,
+      // but Saber draws `size * (0.5 + pressure)`.
+      // Dividing by sqrt(2) makes them equal at medium pressure,
+      // and within 6% of each other from 25% to full pressure.
+      return width / sqrt2;
+    }
+    return width;
   }
 
   @override

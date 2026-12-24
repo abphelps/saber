@@ -8,6 +8,7 @@ import android.os.Looper
 import android.view.SurfaceView
 import android.view.View
 import com.onyx.android.sdk.data.note.TouchPoint
+import com.onyx.android.sdk.device.Device
 import com.onyx.android.sdk.pen.RawInputCallback
 import com.onyx.android.sdk.pen.TouchHelper
 import com.onyx.android.sdk.pen.data.TouchPointList
@@ -110,12 +111,38 @@ internal class OnyxsdkPenArea(context: Context, messenger: BinaryMessenger, id: 
     private fun applyPen() {
         if (!isOpen) return
         val enabled = strokeStyle != StrokeStyle.Disabled
+        if (strokeStyle == StrokeStyle.Pencil) disablePencilTilt() else restorePencilTilt()
         touchHelper.setRawDrawingEnabled(enabled)
         if (!enabled) return
 
         touchHelper.setStrokeStyle(strokeStyleToOnyx(strokeStyle))
         touchHelper.setStrokeWidth(strokeWidth)
         touchHelper.setStrokeColor(strokeColor)
+    }
+
+    /** The device's own pencil parameters, while ours are in use. */
+    private var savedPencilParameters: FloatArray? = null
+
+    /**
+     * Stops the live pencil getting wider as the pen tilts,
+     * because Saber doesn't save tilt.
+     * These parameters are shared with other apps, so they must be restored.
+     */
+    private fun disablePencilTilt() {
+        if (savedPencilParameters != null) return
+        val device = Device.currentDevice()
+        // The first parameter is whether tilt is enabled, the second is its scale.
+        val parameters = device.getStrokeParameters(TouchHelper.STROKE_STYLE_CHARCOAL)
+        if (parameters == null || parameters.size < 2 || parameters[0] == 0f) return
+        savedPencilParameters = parameters.copyOf()
+        parameters[0] = 0f
+        device.setStrokeParameters(TouchHelper.STROKE_STYLE_CHARCOAL, parameters)
+    }
+
+    private fun restorePencilTilt() {
+        val parameters = savedPencilParameters ?: return
+        savedPencilParameters = null
+        Device.currentDevice().setStrokeParameters(TouchHelper.STROKE_STYLE_CHARCOAL, parameters)
     }
 
     private fun updateLimitRect() {
@@ -195,6 +222,7 @@ internal class OnyxsdkPenArea(context: Context, messenger: BinaryMessenger, id: 
         } else {
             handler.removeCallbacks(refresh)
             isOpen = false
+            restorePencilTilt()
             touchHelper.closeRawDrawing()
         }
     }
