@@ -1,6 +1,11 @@
+import 'dart:math';
+import 'dart:ui' show PointMode;
+
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:saber/data/extensions/color_extensions.dart';
+import 'package:saber/data/prefs.dart';
+import 'package:saber/data/template_line_style.dart';
 import 'package:sbn/canvas_background_pattern.dart';
 
 class CanvasBackgroundPainter extends CustomPainter {
@@ -10,6 +15,9 @@ class CanvasBackgroundPainter extends CustomPainter {
     this.backgroundPattern = .none,
     required this.lineHeight,
     required this.lineThickness,
+    required this.lineStyle,
+    this.pixelsPerUnit,
+    this.currentScale = 1,
   });
 
   final bool invert;
@@ -22,11 +30,17 @@ class CanvasBackgroundPainter extends CustomPainter {
   final int lineHeight;
   final int lineThickness;
 
-  /// The color of the lines and dots, before inversion.
-  ///
-  /// This is a solid gray because translucent or tinted lines
-  /// are dithered into noise on e-ink screens.
-  static const patternColor = Color(0xFFAAAAAA);
+  final TemplateLineStyle lineStyle;
+
+  /// Returns the number of physical screen pixels per unit of this canvas,
+  /// or null if this isn't being drawn directly on the screen.
+  final double? Function()? pixelsPerUnit;
+
+  /// Only used to repaint when the zoom changes.
+  final double currentScale;
+
+  /// The [pixelsPerUnit] of a page that fills the width of a 10.3" tablet.
+  static const _defaultPixelsPerUnit = 1.86;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -36,8 +50,15 @@ class CanvasBackgroundPainter extends CustomPainter {
     paint.color = backgroundColor.withInversion(invert);
     canvas.drawRect(canvasRect, paint);
 
-    paint.color = patternColor.withInversion(invert);
-    paint.strokeWidth = lineThickness.toDouble();
+    final pixelsPerUnit = this.pixelsPerUnit?.call() ?? _defaultPixelsPerUnit;
+    final thickness = lineThickness / Stows.defaultLineThickness;
+    double toUnits(int pixels) =>
+        max(1, (pixels * thickness).round()) / pixelsPerUnit;
+
+    paint.color = lineStyle.color.withInversion(invert);
+    paint.strokeWidth = toUnits(lineStyle.pixels);
+    final dotSize = toUnits(lineStyle.dotPixels);
+    final dotSpacing = toUnits(lineStyle.pixels + lineStyle.dotGap);
 
     if (backgroundPattern.requiresClipping) {
       canvas.save();
@@ -49,10 +70,26 @@ class CanvasBackgroundPainter extends CustomPainter {
       size: size,
       lineHeight: lineHeight,
     )) {
-      if (element.isLine) {
-        canvas.drawLine(element.start, element.end, paint);
+      if (!element.isLine) {
+        // Too small to look square
+        canvas.drawRect(
+          Rect.fromCenter(
+            center: element.start,
+            width: dotSize,
+            height: dotSize,
+          ),
+          paint,
+        );
+      } else if (lineStyle.dotGap > 0) {
+        final offset = element.end - element.start;
+        final count = offset.distance ~/ dotSpacing;
+        canvas.drawPoints(PointMode.points, [
+          for (int i = 0; i <= count; i++)
+            element.start +
+                Offset.fromDirection(offset.direction, dotSpacing * i),
+        ], paint);
       } else {
-        canvas.drawCircle(element.start, paint.strokeWidth * 4 / 3, paint);
+        canvas.drawLine(element.start, element.end, paint);
       }
     }
 
@@ -68,7 +105,9 @@ class CanvasBackgroundPainter extends CustomPainter {
       oldDelegate.backgroundColor != backgroundColor ||
       oldDelegate.backgroundPattern != backgroundPattern ||
       oldDelegate.lineHeight != lineHeight ||
-      oldDelegate.lineThickness != lineThickness;
+      oldDelegate.lineThickness != lineThickness ||
+      oldDelegate.lineStyle != lineStyle ||
+      oldDelegate.currentScale != currentScale;
 
   static Iterable<PatternElement> getPatternElements({
     required CanvasBackgroundPattern pattern,

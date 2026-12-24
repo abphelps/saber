@@ -13,6 +13,7 @@ import 'package:saber/data/editor/recent_colors.dart';
 import 'package:saber/data/flavor_config.dart';
 import 'package:saber/data/quota.dart';
 import 'package:saber/data/sentry/sentry_consent.dart';
+import 'package:saber/data/template_line_style.dart';
 import 'package:saber/data/tools/highlighter.dart';
 import 'package:saber/data/tools/pen.dart';
 import 'package:sbn/canvas_background_pattern.dart';
@@ -309,6 +310,12 @@ class Stows {
   final lastLineThickness = PlainStow(
     'lastLineThickness',
     defaultLineThickness,
+    volatile: !_isOnMainIsolate,
+  );
+  final templateLineStyle = PlainStow(
+    'templateLineStyle',
+    TemplateLineStyle.darkGray3,
+    codec: const EnumCodec(TemplateLineStyle.values),
     volatile: !_isOnMainIsolate,
   );
   final lastZoomLock = PlainStow(

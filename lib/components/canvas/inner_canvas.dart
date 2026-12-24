@@ -58,8 +58,17 @@ class InnerCanvas extends StatefulWidget {
 }
 
 class _InnerCanvasState extends State<InnerCanvas> {
+  /// How many physical screen pixels each unit of the page covers.
+  double? _pixelsPerUnit(double devicePixelRatio) {
+    final renderObject = context.findRenderObject();
+    if (renderObject == null || !renderObject.attached) return null;
+    final scale = renderObject.getTransformTo(null).getMaxScaleOnAxis();
+    return scale > 0 ? scale * devicePixelRatio : null;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final devicePixelRatio = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1;
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final brightness = theme.brightness;
@@ -129,6 +138,12 @@ class _InnerCanvasState extends State<InnerCanvas> {
           }(),
           lineHeight: widget.coreInfo.lineHeight,
           lineThickness: widget.coreInfo.lineThickness,
+          lineStyle: stows.templateLineStyle.value,
+          // Previews and exports have an infinite scale
+          pixelsPerUnit: widget.currentScale == double.maxFinite
+              ? null
+              : () => _pixelsPerUnit(devicePixelRatio),
+          currentScale: widget.currentScale,
         ),
         foregroundPainter: CanvasPainter(
           repaint: widget.redrawPageListenable,
