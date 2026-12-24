@@ -10,6 +10,7 @@ import 'package:saber/components/canvas/_rectangle_stroke.dart';
 import 'package:saber/components/canvas/_stroke.dart';
 import 'package:saber/data/editor/page.dart';
 import 'package:saber/data/extensions/color_extensions.dart';
+import 'package:saber/data/prefs.dart';
 import 'package:saber/data/tools/highlighter.dart';
 import 'package:saber/data/tools/laser_pointer.dart';
 import 'package:saber/data/tools/select.dart';
@@ -77,10 +78,14 @@ class CanvasPainter extends CustomPainter {
         currentScale != oldDelegate.currentScale;
   }
 
+  /// Pale highlights nearly vanish on color e-ink screens, so this is higher
+  /// than the [Highlighter.alpha] that is saved in each stroke's color.
+  double get highlighterOpacity => stows.highlighterStrength.value / 100;
+
   void _drawHighlighterStrokes(Canvas canvas, Rect canvasRect) {
     final layerPaint = Paint()
       ..blendMode = invert ? BlendMode.lighten : BlendMode.darken
-      ..color = Colors.white.withAlpha(Highlighter.alpha);
+      ..color = Colors.white.withValues(alpha: highlighterOpacity);
     bool needToRestoreCanvasLayer = false;
 
     Color? lastColor;
@@ -165,7 +170,11 @@ class CanvasPainter extends CustomPainter {
     paint.color = color;
     paint.shader = null;
     paint.maskFilter = null;
-    if (currentStroke!.toolId == .pencil) {
+    if (currentStroke!.toolId == .highlighter) {
+      // Matches [_drawHighlighterStrokes], and doesn't hide the ink below.
+      paint.color = color.withValues(alpha: highlighterOpacity);
+      paint.blendMode = invert ? BlendMode.lighten : BlendMode.darken;
+    } else if (currentStroke!.toolId == .pencil) {
       paint.color = Colors.white;
       paint.shader = page.pencilShader
         ..setFloat(0, color.r)

@@ -541,6 +541,16 @@ class _SettingsPageState extends State<SettingsPage> {
                     ShapePen.debounceDuration = ShapePen.getDebounceFromPref();
                   },
                 ),
+                SettingsDropdown(
+                  title: 'Highlighter strength',
+                  subtitle: 'How strong highlights look on the page',
+                  icon: FontAwesomeIcons.highlighter,
+                  pref: stows.highlighterStrength,
+                  options: [
+                    for (final percent in const [40, 55, 70, 85, 100])
+                      ToggleButtonsOption(percent, Text('$percent%')),
+                  ],
+                ),
                 SettingsButton(
                   title: 'Template lines',
                   subtitle: 'Compare line styles and pick the cleanest one',

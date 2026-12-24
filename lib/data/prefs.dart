@@ -312,9 +312,16 @@ class Stows {
     defaultLineThickness,
     volatile: !_isOnMainIsolate,
   );
+
+  /// The opacity of highlighter strokes on the page, as a percentage.
+  final highlighterStrength = PlainStow(
+    'highlighterStrength',
+    100,
+    volatile: !_isOnMainIsolate,
+  );
   final templateLineStyle = PlainStow(
     'templateLineStyle',
-    TemplateLineStyle.darkGray3,
+    TemplateLineStyle.black2,
     codec: const EnumCodec(TemplateLineStyle.values),
     volatile: !_isOnMainIsolate,
   );
