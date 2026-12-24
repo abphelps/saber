@@ -1,0 +1,42 @@
+name: Build Boox APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [boox-pen]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: "./.github/shared_workflows/install_apt_dependencies"
+
+      - uses: adil192/setup-flutter-submodule@v3
+        with:
+          flutter-path: submodules/flutter
+
+      - name: Use Java 25 and the NDK
+        run: |
+          ndk=/usr/local/lib/android/sdk/ndk/29.0.14206865
+          echo "ANDROID_NDK=$ndk" >> $GITHUB_ENV
+          echo "ANDROID_NDK_HOME=$ndk" >> $GITHUB_ENV
+          echo "ANDROID_NDK_ROOT=$ndk" >> $GITHUB_ENV
+          echo "JAVA_HOME=$JAVA_HOME_25_X64" >> $GITHUB_ENV
+
+      - run: flutter build apk --target-platform android-arm64 --dart-define=UPDATE_CHECK="false"
+
+      - name: Publish the APK as a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk saber-boox.apk
+          gh release create "boox-$GITHUB_RUN_NUMBER" saber-boox.apk \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Boox build $GITHUB_RUN_NUMBER" --notes "Built from $GITHUB_SHA"

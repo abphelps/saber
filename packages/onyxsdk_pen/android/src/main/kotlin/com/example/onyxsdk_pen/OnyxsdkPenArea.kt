@@ -1,10 +1,10 @@
 package com.example.onyxsdk_pen
 
 import android.content.Context
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
 import android.graphics.Rect
+import android.os.Handler
+import android.os.Looper
 import android.view.SurfaceView
 import android.view.View
 import com.onyx.android.sdk.data.note.TouchPoint
@@ -19,8 +19,6 @@ import io.flutter.plugin.common.MethodChannel.MethodCallHandler
 import io.flutter.plugin.common.MethodChannel.Result
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
-import java.util.Timer
-import java.util.TimerTask
 import androidx.annotation.NonNull
 
 internal class OnyxsdkPenArea(context: Context, messenger: BinaryMessenger, id: Int, creationParams: Map<String?, Any?>?) : PlatformView, MethodCallHandler {
@@ -35,11 +33,7 @@ internal class OnyxsdkPenArea(context: Context, messenger: BinaryMessenger, id: 
         Disabled(5)
     }
 
-    private val channel: MethodChannel = MethodChannel(messenger, "onyxsdk_pen_area")
-
-    companion object {
-        private val pointsToRedraw = 20
-    }
+    private val channel: MethodChannel = MethodChannel(messenger, "onyxsdk_pen_area_$id")
 
     private var strokeWidth = 0.0f
     private var strokeColor = Color.BLACK
@@ -106,27 +100,29 @@ internal class OnyxsdkPenArea(context: Context, messenger: BinaryMessenger, id: 
             5 -> StrokeStyle.Disabled
             else -> StrokeStyle.Pen
         }
-
-        if (strokeStyle != StrokeStyle.Disabled) {
-            touchHelper.setStrokeStyle(strokeStyleToOnyx(strokeStyle))
-            touchHelper.setStrokeWidth(strokeWidth)
-            touchHelper.setStrokeColor(strokeColor)
-        }
-
-        // I've done at least 10 test builds with different variations of banging
-        // rocks together to make this abhorrent eldritch horror to actually start
-        // behaving and it still sometimes draws if style is disabled and stuff is done
-        // fast enough. Let this be a note for future endeavoring perfectionists.
-        // This specific combination seems to work best and still sometimes fails.
-        // My wild guess is ONYX Note app is dismantling the whole overlay if eraser
-        // is selected or using some hidden APIs. Or I was banging the wrong types of rocks...
-        // TLDR I gave up here. Works good enough, certainly better than just drawing lines.
-        // BTW, doing forceRefresh() and/or setDraw(...) here breaks the overlay altogether ;(
-
-        touchHelper.setRawDrawingEnabled(strokeStyle != StrokeStyle.Disabled)
-        EpdController.invalidate(view, UpdateMode.GC)
     }
 
+    /**
+     * Turns raw drawing on or off to match the current stroke style.
+     * Enabling raw drawing resets the SDK's pen settings,
+     * so they are set again after every enable.
+     */
+    private fun applyPen() {
+        if (!isOpen) return
+        val enabled = strokeStyle != StrokeStyle.Disabled
+        touchHelper.setRawDrawingEnabled(enabled)
+        if (!enabled) return
+
+        touchHelper.setStrokeStyle(strokeStyleToOnyx(strokeStyle))
+        touchHelper.setStrokeWidth(strokeWidth)
+        touchHelper.setStrokeColor(strokeColor)
+    }
+
+    private fun updateLimitRect() {
+        val limit = Rect()
+        view.getLocalVisibleRect(limit)
+        touchHelper.setLimitRect(limit, emptyList<Rect>())
+    }
 
     private val touchHelper: TouchHelper by lazy { TouchHelper.create(view, callback) }
 
@@ -135,76 +131,47 @@ internal class OnyxsdkPenArea(context: Context, messenger: BinaryMessenger, id: 
         return view
     }
 
-    private val paint: Paint = Paint()
-    private var pointsSinceLastRedraw = 0
+    /** All SDK calls, including the delayed refresh, run on the main thread. */
+    private val handler = Handler(Looper.getMainLooper())
+    private var isOpen = false
+    private val refreshDelayMs: Long =
+        (creationParams?.get("refreshDelayMs") as? Number)?.toLong() ?: 1000L
 
-    private val currentStroke: ArrayList<TouchPoint> = ArrayList()
-
-    private var refreshTimerTask: TimerTask? = null
-    private val refreshDelayMs: Long by lazy { creationParams?.get("refreshDelayMs") as? Long ?: 1000 }
+    private val refresh = Runnable { forceRefresh() }
 
     private val callback: RawInputCallback = object: RawInputCallback() {
-        fun reset() {
-            currentStroke.clear()
-            pointsSinceLastRedraw = 0
-            drawPreview()
-            refreshTimerTask?.cancel()
-        }
-        fun update(touchPoint: TouchPoint) {
-            pointsSinceLastRedraw++
-            if (pointsSinceLastRedraw < pointsToRedraw) return
-            pointsSinceLastRedraw = 0
-
-            currentStroke.add(touchPoint)
-
-            drawPreview()
+        private fun cancelRefresh() {
+            handler.removeCallbacks(refresh)
         }
 
-        fun scheduleRefresh() {
-            refreshTimerTask?.cancel()
-            refreshTimerTask = object : TimerTask() {
-                override fun run() {
-                    forceRefresh()
-                }
-            }
-            Timer().schedule(refreshTimerTask, refreshDelayMs)
+        private fun scheduleRefresh() {
+            cancelRefresh()
+            handler.postDelayed(refresh, refreshDelayMs)
         }
-
 
         override fun onBeginRawDrawing(b: Boolean, touchPoint: TouchPoint) {
-            // begin of stylus data
-            reset()
+            cancelRefresh()
         }
 
         override fun onEndRawDrawing(b: Boolean, touchPoint: TouchPoint) {
-            // end of stylus data
-            reset()
             scheduleRefresh()
         }
 
-        override fun onRawDrawingTouchPointMoveReceived(touchPoint: TouchPoint) {
-            // stylus data during stylus moving
-            update(touchPoint)
-        }
+        override fun onRawDrawingTouchPointMoveReceived(touchPoint: TouchPoint) {}
 
-        override fun onRawDrawingTouchPointListReceived(touchPointList: TouchPointList) {
-        }
+        override fun onRawDrawingTouchPointListReceived(touchPointList: TouchPointList) {}
 
         override fun onBeginRawErasing(b: Boolean, touchPoint: TouchPoint) {
-            reset()
+            cancelRefresh()
         }
 
         override fun onEndRawErasing(b: Boolean, touchPoint: TouchPoint) {
-            reset()
             scheduleRefresh()
         }
 
-        override fun onRawErasingTouchPointMoveReceived(touchPoint: TouchPoint) {
-            update(touchPoint)
-        }
+        override fun onRawErasingTouchPointMoveReceived(touchPoint: TouchPoint) {}
 
-        override fun onRawErasingTouchPointListReceived(touchPointList: TouchPointList) {
-        }
+        override fun onRawErasingTouchPointListReceived(touchPointList: TouchPointList) {}
     }
 
     private fun strokeStyleToOnyx(style: StrokeStyle): Int {
@@ -218,52 +185,49 @@ internal class OnyxsdkPenArea(context: Context, messenger: BinaryMessenger, id: 
         }
     }
 
-    fun setDraw(enabled: Boolean) {
+    private fun setDraw(enabled: Boolean) {
+        if (enabled == isOpen) return
         if (enabled) {
             touchHelper.openRawDrawing()
-            touchHelper.setRawDrawingEnabled(true)
-            touchHelper.setRawDrawingRenderEnabled(true)
+            isOpen = true
+            updateLimitRect()
+            applyPen()
         } else {
+            handler.removeCallbacks(refresh)
+            isOpen = false
             touchHelper.closeRawDrawing()
         }
     }
 
-    fun drawPreview() {
-        currentStroke.clear()
-    }
-
-    fun forceRefresh() {
+    private fun forceRefresh() {
+        if (!isOpen) return
         touchHelper.setRawDrawingEnabled(false)
         EpdController.invalidate(view, UpdateMode.GC)
-        touchHelper.setRawDrawingEnabled(true)
+        applyPen()
     }
 
     init {
         channel.setMethodCallHandler(this)
         view.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            val limit = Rect()
-            val exclude = emptyList<Rect>()
-            view.getLocalVisibleRect(limit)
-            touchHelper.setLimitRect(limit, exclude)
-
-            touchHelper.setRawDrawingEnabled(false)
-            touchHelper.setRawDrawingEnabled(true)
+            if (isOpen) {
+                touchHelper.setRawDrawingEnabled(false)
+                updateLimitRect()
+                applyPen()
+            }
         }
 
-        paint.setStrokeWidth(strokeWidth)
-        paint.setColor(strokeColor)
-
-        touchHelper.openRawDrawing()
-        touchHelper.setRawDrawingEnabled(true)
-        touchHelper.setRawDrawingRenderEnabled(false)
-
-        drawPreview()
+        @Suppress("UNCHECKED_CAST")
+        updateStroke(creationParams as Map<String, Any>?)
+        setDraw(true)
     }
 
     override fun onMethodCall(@NonNull call: MethodCall, @NonNull result: Result) {
         if (call.method == "updateStroke") {
             val params = call.arguments<Map<String, Any>?>()
             updateStroke(params)
+            applyPen()
+            // Show whatever changed on the page while the pen held the screen.
+            EpdController.invalidate(view, UpdateMode.GC)
             result.success(null)
         } else if (call.method == "setDraw") {
             setDraw(call.arguments<Boolean>()!!)
@@ -274,6 +238,7 @@ internal class OnyxsdkPenArea(context: Context, messenger: BinaryMessenger, id: 
     }
 
     override fun dispose() {
-        touchHelper.closeRawDrawing()
+        channel.setMethodCallHandler(null)
+        setDraw(false)
     }
 }

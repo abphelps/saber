@@ -21,6 +21,7 @@ import 'package:saber/components/canvas/canvas.dart';
 import 'package:saber/components/canvas/canvas_gesture_detector.dart';
 import 'package:saber/components/canvas/canvas_image.dart';
 import 'package:saber/components/canvas/image/editor_image.dart';
+import 'package:saber/components/canvas/onyx_pen_overlay.dart';
 import 'package:saber/components/canvas/save_indicator.dart';
 import 'package:saber/components/editor/read_only_banner.dart';
 import 'package:saber/components/theming/adaptive_alert_dialog.dart';
@@ -1434,7 +1435,7 @@ class EditorState extends State<Editor> {
         stows.editorToolbarAlignment.value == .left ||
         stows.editorToolbarAlignment.value == .right;
 
-    final Widget canvas = CanvasGestureDetector(
+    final Widget gestureCanvas = CanvasGestureDetector(
       key: _canvasGestureDetectorKey,
       filePath: coreInfo.filePath,
       isDrawGesture: isDrawGesture,
@@ -1469,6 +1470,16 @@ class EditorState extends State<Editor> {
         );
       },
       transformationController: _transformationController,
+    );
+
+    final Widget canvas = OnyxPenOverlay(
+      currentTool: currentTool,
+      transformationController: _transformationController,
+      pageWidth: coreInfo.pages.isEmpty
+          ? EditorPage.defaultWidth
+          : coreInfo.pages.first.size.width,
+      enabled: !coreInfo.readOnly,
+      child: gestureCanvas,
     );
 
     final readonlyBanner = ReadOnlyBanner(

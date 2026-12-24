@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:onyxsdk_pen/onyxsdk_pen.dart';
@@ -69,26 +68,36 @@ class _OnyxSdkPenAreaState extends State<OnyxSdkPenArea>
   }
 
   /// Parameters to pass to the platform side
-  late final creationParams = <String, dynamic>{
+  Map<String, dynamic> get creationParams => <String, dynamic>{
     'refreshDelayMs': widget.refreshDelay.inMilliseconds,
     'strokeStyle': widget.strokeStyle.value,
     'strokeColor': widget.strokeColor.toARGB32(),
     'strokeWidth': widget.strokeWidth,
   };
-  static const channel = MethodChannel('onyxsdk_pen_area');
 
   /// This is used in the platform side to register the view.
   static const viewType = 'onyxsdk_pen_area';
+
+  /// The channel of this widget's own platform view,
+  /// or null until the view has been created.
+  MethodChannel? _channel;
+
+  void _invoke(String method, Object? arguments) {
+    _channel?.invokeMethod(method, arguments).catchError((e) {});
+  }
+
+  void _onPlatformViewCreated(int id) {
+    _channel = MethodChannel('${viewType}_$id');
+    // The widget may have changed while the view was being created.
+    _invoke('updateStroke', creationParams);
+  }
 
   @override
   void didUpdateWidget(OnyxSdkPenArea oldWidget) {
     super.didUpdateWidget(oldWidget);
 
-    creationParams['refreshDelayMs'] = widget.refreshDelay.inMilliseconds;
-    creationParams['strokeStyle'] = widget.strokeStyle.value;
-    creationParams['strokeColor'] = widget.strokeColor.toARGB32();
-    creationParams['strokeWidth'] = widget.strokeWidth;
-    channel.invokeMethod('updateStroke', creationParams).catchError((e) {});
+    // Sent on every rebuild: the native side also refreshes the screen.
+    _invoke('updateStroke', creationParams);
   }
 
   @override
@@ -98,12 +107,18 @@ class _OnyxSdkPenAreaState extends State<OnyxSdkPenArea>
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) async {
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
     switch (state) {
       case AppLifecycleState.resumed:
-        channel.invokeMethod('setDraw', true).catchError((e) {});
+        _invoke('setDraw', true);
       case AppLifecycleState.paused:
-        channel.invokeMethod('setDraw', false).catchError((e) {});
+        _invoke('setDraw', false);
       default:
     }
   }
@@ -114,17 +129,17 @@ class _OnyxSdkPenAreaState extends State<OnyxSdkPenArea>
     return Stack(
       fit: StackFit.expand,
       children: [
-        Opacity(
-          opacity: 0,
-          child: AndroidView(
-            viewType: viewType,
-            creationParams: creationParams,
-            creationParamsCodec: const StandardMessageCodec(),
-            gestureRecognizers: <Factory<OneSequenceGestureRecognizer>>{
-              Factory<OneSequenceGestureRecognizer>(
-                () => EagerGestureRecognizer(),
-              ),
-            },
+        // The Onyx SDK reads the stylus directly, so this view
+        // must not take any touches away from Flutter.
+        IgnorePointer(
+          child: Opacity(
+            opacity: 0,
+            child: AndroidView(
+              viewType: viewType,
+              creationParams: creationParams,
+              creationParamsCodec: const StandardMessageCodec(),
+              onPlatformViewCreated: _onPlatformViewCreated,
+            ),
           ),
         ),
         widget.child,

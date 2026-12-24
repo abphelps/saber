@@ -1,0 +1,81 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:onyxsdk_pen/onyxsdk_pen.dart';
+import 'package:saber/data/extensions/matrix4_extensions.dart';
+import 'package:saber/data/tools/_tool.dart';
+import 'package:saber/data/tools/pen.dart';
+import 'package:sbn/tool_id.dart';
+
+/// The Onyx fast pen layer for the whole editor canvas.
+///
+/// The Onyx SDK only supports one raw drawing session at a time,
+/// so there must be only one of these, not one per page.
+class OnyxPenOverlay extends StatelessWidget {
+  const new({
+    super.key,
+    required this.currentTool,
+    required this.transformationController,
+    required this.pageWidth,
+    required this.enabled,
+    required this.child,
+  });
+
+  final Tool currentTool;
+  final TransformationController transformationController;
+
+  /// The width of a page in page units, which is scaled to fit the canvas.
+  final double pageWidth;
+
+  /// Whether the fast pen may draw at all, e.g. false for read-only notes.
+  final bool enabled;
+
+  final Widget child;
+
+  OnyxStrokeStyle get _strokeStyle {
+    // Don't draw over dialogs or menus on top of the editor.
+    if (!enabled) return OnyxStrokeStyle.disabled;
+    return switch (currentTool.toolId) {
+      ToolId.fountainPen => OnyxStrokeStyle.brush,
+      ToolId.ballpointPen => OnyxStrokeStyle.pen,
+      ToolId.highlighter => OnyxStrokeStyle.marker,
+      ToolId.pencil => OnyxStrokeStyle.pencil,
+      ToolId.select => OnyxStrokeStyle.pen,
+      ToolId.laserPointer => OnyxStrokeStyle.pen,
+      _ => OnyxStrokeStyle.disabled,
+    };
+  }
+
+  /// The stroke width in physical screen pixels.
+  double _strokeWidth(double pixelsPerPageUnit) {
+    final tool = currentTool;
+    if (tool is! Pen) return 3;
+
+    final size = tool.options.size * (tool.pressureEnabled ? 1 : 2);
+    return size * pixelsPerPageUnit;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isCurrentRoute = ModalRoute.of(context)?.isCurrent ?? true;
+    final devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
+    final tool = currentTool;
+
+    return LayoutBuilder(
+      builder: (context, constraints) => AnimatedBuilder(
+        animation: transformationController,
+        child: child,
+        builder: (context, child) => OnyxSdkPenArea(
+          refreshDelay: const Duration(seconds: 1),
+          strokeStyle: isCurrentRoute ? _strokeStyle : OnyxStrokeStyle.disabled,
+          strokeColor: tool is Pen ? tool.color : Colors.black,
+          strokeWidth: _strokeWidth(
+            constraints.maxWidth /
+                pageWidth *
+                transformationController.value.approxScale *
+                devicePixelRatio,
+          ),
+          child: child!,
+        ),
+      ),
+    );
+  }
+}
