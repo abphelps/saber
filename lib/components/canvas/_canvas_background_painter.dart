@@ -10,9 +10,6 @@ class CanvasBackgroundPainter extends CustomPainter {
     this.backgroundPattern = .none,
     required this.lineHeight,
     required this.lineThickness,
-    this.primaryColor = Colors.blue,
-    this.secondaryColor = Colors.red,
-    this.preview = false,
   });
 
   final bool invert;
@@ -24,10 +21,12 @@ class CanvasBackgroundPainter extends CustomPainter {
   /// The height between each line in the background pattern
   final int lineHeight;
   final int lineThickness;
-  final Color primaryColor, secondaryColor;
 
-  /// Whether to draw the background pattern in a preview mode (more opaque).
-  final bool preview;
+  /// The color of the lines and dots, before inversion.
+  ///
+  /// This is a solid gray because translucent or tinted lines
+  /// are dithered into noise on e-ink screens.
+  static const patternColor = Color(0xFFAAAAAA);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -37,6 +36,7 @@ class CanvasBackgroundPainter extends CustomPainter {
     paint.color = backgroundColor.withInversion(invert);
     canvas.drawRect(canvasRect, paint);
 
+    paint.color = patternColor.withInversion(invert);
     paint.strokeWidth = lineThickness.toDouble();
 
     if (backgroundPattern.requiresClipping) {
@@ -49,12 +49,6 @@ class CanvasBackgroundPainter extends CustomPainter {
       size: size,
       lineHeight: lineHeight,
     )) {
-      if (element.secondaryColor) {
-        paint.color = secondaryColor.withValues(alpha: preview ? 0.5 : 0.2);
-      } else {
-        paint.color = primaryColor.withValues(alpha: preview ? 0.5 : 0.2);
-      }
-
       if (element.isLine) {
         canvas.drawLine(element.start, element.end, paint);
       } else {
@@ -74,8 +68,7 @@ class CanvasBackgroundPainter extends CustomPainter {
       oldDelegate.backgroundColor != backgroundColor ||
       oldDelegate.backgroundPattern != backgroundPattern ||
       oldDelegate.lineHeight != lineHeight ||
-      oldDelegate.primaryColor != primaryColor ||
-      oldDelegate.secondaryColor != secondaryColor;
+      oldDelegate.lineThickness != lineThickness;
 
   static Iterable<PatternElement> getPatternElements({
     required CanvasBackgroundPattern pattern,
@@ -206,7 +199,7 @@ class PatternElement {
   /// Whether this is a line or a dot
   final bool isLine;
 
-  /// Whether this should use a secondary color
+  /// Whether this is a margin rather than part of the regular pattern
   final bool secondaryColor;
 
   const new(

@@ -51,7 +51,7 @@ class InnerCanvas extends StatefulWidget {
 
   final double currentScale;
 
-  static const defaultBackgroundColor = Color(0xFFFCFCFC);
+  static const defaultBackgroundColor = Color(0xFFFFFFFF);
 
   @override
   State<InnerCanvas> createState() => _InnerCanvasState();
@@ -71,9 +71,6 @@ class _InnerCanvasState extends State<InnerCanvas> {
         widget.coreInfo.backgroundColor ?? InnerCanvas.defaultBackgroundColor;
 
     final primaryColor = colorScheme.primary.withInversion(invertColorScheme);
-    final secondaryColor = colorScheme.secondary.withInversion(
-      invertColorScheme,
-    );
 
     if (widget.coreInfo.pages.isEmpty) {
       return SizedBox(width: widget.width, height: widget.height);
@@ -132,8 +129,6 @@ class _InnerCanvasState extends State<InnerCanvas> {
           }(),
           lineHeight: widget.coreInfo.lineHeight,
           lineThickness: widget.coreInfo.lineThickness,
-          primaryColor: primaryColor,
-          secondaryColor: secondaryColor,
         ),
         foregroundPainter: CanvasPainter(
           repaint: widget.redrawPageListenable,

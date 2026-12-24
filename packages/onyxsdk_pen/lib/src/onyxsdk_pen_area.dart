@@ -13,6 +13,7 @@ class OnyxSdkPenArea extends StatefulWidget {
     this.strokeStyle = OnyxStrokeStyle.fountainPen,
     this.strokeColor = const Color(0xFF000000),
     this.strokeWidth = 3.0,
+    this.viewport,
     required this.child,
   });
 
@@ -25,6 +26,11 @@ class OnyxSdkPenArea extends StatefulWidget {
   final OnyxStrokeStyle strokeStyle;
   final Color strokeColor;
   final double strokeWidth;
+
+  /// Notifies when the [child] is scrolled or zoomed.
+  ///
+  /// The screen uses a fast, rougher refresh until it stops moving.
+  final Listenable? viewport;
 
   final Widget child;
 
@@ -92,23 +98,33 @@ class _OnyxSdkPenAreaState extends State<OnyxSdkPenArea>
     _invoke('updateStroke', creationParams);
   }
 
+  void _onViewportMoved() => _invoke('viewportMoved', null);
+
   @override
   void didUpdateWidget(OnyxSdkPenArea oldWidget) {
     super.didUpdateWidget(oldWidget);
 
-    // Sent on every rebuild: the native side also refreshes the screen.
+    if (widget.viewport != oldWidget.viewport) {
+      oldWidget.viewport?.removeListener(_onViewportMoved);
+      widget.viewport?.addListener(_onViewportMoved);
+    }
+
+    // Sent on every rebuild: the native side also refreshes the screen,
+    // once the pen is up and the page has stopped moving.
     _invoke('updateStroke', creationParams);
   }
 
   @override
   void initState() {
     WidgetsBinding.instance.addObserver(this);
+    widget.viewport?.addListener(_onViewportMoved);
     super.initState();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    widget.viewport?.removeListener(_onViewportMoved);
     super.dispose();
   }
 

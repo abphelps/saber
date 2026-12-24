@@ -60,6 +60,27 @@ abstract class SaberTheme {
     return createTheme(colorScheme, platform);
   }
 
+  /// A theme with no color and plain white (or black) backgrounds,
+  /// so that e-ink screens don't have to dither tinted surfaces.
+  static ThemeData createGrayscaleTheme(
+    Brightness brightness,
+    TargetPlatform platform,
+  ) {
+    final background = brightness == .light ? Colors.white : Colors.black;
+    return createTheme(
+      ColorScheme.fromSeed(
+        brightness: brightness,
+        seedColor: Colors.black,
+        dynamicSchemeVariant: .monochrome,
+        surface: background,
+        surfaceTint: background,
+        surfaceContainerLowest: background,
+        surfaceContainerLow: background,
+      ),
+      platform,
+    );
+  }
+
   /// Adjusts certain colors in the [ColorScheme].
   static ColorScheme _adjustColorScheme(
     ColorScheme colorScheme,

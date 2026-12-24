@@ -5,6 +5,7 @@ import 'package:onyxsdk_pen/onyxsdk_pen.dart';
 import 'package:saber/data/extensions/matrix4_extensions.dart';
 import 'package:saber/data/tools/_tool.dart';
 import 'package:saber/data/tools/pen.dart';
+import 'package:saber/data/tools/select.dart';
 import 'package:sbn/tool_id.dart';
 
 /// The Onyx fast pen layer for the whole editor canvas.
@@ -40,7 +41,12 @@ class OnyxPenOverlay extends StatelessWidget {
       ToolId.ballpointPen => OnyxStrokeStyle.pen,
       ToolId.highlighter => OnyxStrokeStyle.marker,
       ToolId.pencil => OnyxStrokeStyle.pencil,
-      ToolId.select => OnyxStrokeStyle.pen,
+      // The fast pen holds the screen, so turn it off once there is
+      // a selection to let the selected strokes be seen as they're dragged.
+      ToolId.select =>
+        (currentTool as Select).doneSelecting
+            ? OnyxStrokeStyle.disabled
+            : OnyxStrokeStyle.pen,
       ToolId.laserPointer => OnyxStrokeStyle.pen,
       _ => OnyxStrokeStyle.disabled,
     };
@@ -82,6 +88,7 @@ class OnyxPenOverlay extends StatelessWidget {
                 transformationController.value.approxScale *
                 devicePixelRatio,
           ),
+          viewport: transformationController,
           child: child!,
         ),
       ),

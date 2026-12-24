@@ -134,6 +134,17 @@ class DynamicMaterialAppState extends State<DynamicMaterialApp>
       );
     }
 
+    // Android is only used on e-ink tablets in this fork
+    if (platform == .android) {
+      return ExplicitlyThemedApp(
+        title: widget.title,
+        router: widget.router,
+        themeMode: themeMode,
+        theme: SaberTheme.createGrayscaleTheme(.light, platform),
+        darkTheme: SaberTheme.createGrayscaleTheme(.dark, platform),
+      );
+    }
+
     // Try and use device's accent color, or fall back to defaultSwatch
     return DynamicColorBuilder(
       builder: (ColorScheme? lightColorScheme, ColorScheme? darkColorScheme) {
@@ -269,6 +280,9 @@ extension on ColorScheme {
   ColorScheme withHighContrast() => ColorScheme.fromSeed(
     brightness: brightness,
     seedColor: primary,
+    dynamicSchemeVariant: HSLColor.fromColor(primary).saturation == 0
+        ? .monochrome
+        : .tonalSpot,
     surface: brightness == .light ? Colors.white : Colors.black,
     contrastLevel: 1,
   );

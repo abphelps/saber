@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:one_dollar_unistroke_recognizer/one_dollar_unistroke_recognizer.dart';
+import 'package:saber/components/canvas/_canvas_background_painter.dart';
 import 'package:saber/components/canvas/_stroke.dart';
 import 'package:saber/components/canvas/image/editor_image.dart';
 import 'package:saber/components/canvas/inner_canvas.dart';
@@ -47,16 +48,10 @@ class Canvas extends StatelessWidget {
     return Center(
       child: FittedBox(
         child: DecoratedBox(
+          // A crisp outline, since shadows look like smudges on e-ink screens.
+          position: .foreground,
           decoration: BoxDecoration(
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(
-                  alpha: 0.1,
-                ), // dark regardless of theme
-                blurRadius: 10,
-                spreadRadius: 2,
-              ),
-            ],
+            border: Border.all(color: CanvasBackgroundPainter.patternColor),
           ),
           child: !placeholder
               ? SizedBox(
