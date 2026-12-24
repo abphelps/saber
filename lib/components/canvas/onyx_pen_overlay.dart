@@ -49,8 +49,7 @@ class OnyxPenOverlay extends StatelessWidget {
     final tool = currentTool;
     if (tool is! Pen) return 3;
 
-    final size = tool.options.size * (tool.pressureEnabled ? 1 : 2);
-    return size * pixelsPerPageUnit;
+    return tool.options.size * pixelsPerPageUnit;
   }
 
   @override
