@@ -22,6 +22,26 @@ jobs:
         with:
           flutter-path: submodules/flutter
 
+      # Keeps compiled output between runs so later builds are faster.
+      - uses: actions/cache@v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.pub-cache
+            ~/.cargo/registry
+            .dart_tool
+            build
+            packages/**/.dart_tool
+          key: boox-${{ runner.os }}-${{ hashFiles('**/pubspec.lock') }}-${{ github.run_id }}
+          restore-keys: |
+            boox-${{ runner.os }}-${{ hashFiles('**/pubspec.lock') }}-
+
+      - name: Turn on the Gradle build cache
+        run: |
+          mkdir -p ~/.gradle
+          echo "org.gradle.caching=true" >> ~/.gradle/gradle.properties
+
       - name: Use Java 25 and the NDK
         run: |
           ndk=/usr/local/lib/android/sdk/ndk/29.0.14206865
