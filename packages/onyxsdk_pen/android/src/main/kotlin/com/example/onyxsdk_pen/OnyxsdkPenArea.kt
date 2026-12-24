@@ -1,5 +1,6 @@
 package com.example.onyxsdk_pen
 
+import android.app.Activity
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Rect
@@ -22,7 +23,7 @@ import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import androidx.annotation.NonNull
 
-internal class OnyxsdkPenArea(context: Context, messenger: BinaryMessenger, id: Int, creationParams: Map<String?, Any?>?) : PlatformView, MethodCallHandler {
+internal class OnyxsdkPenArea(context: Context, messenger: BinaryMessenger, id: Int, creationParams: Map<String?, Any?>?, private val getActivity: () -> Activity?) : PlatformView, MethodCallHandler {
 
     // This must stay in sync with the OnyxStrokeStyle enum in Dart
     enum class StrokeStyle(val Id: Int) {
@@ -111,8 +112,13 @@ internal class OnyxsdkPenArea(context: Context, messenger: BinaryMessenger, id: 
     private fun applyPen() {
         // The pen comes back on by itself after the page has been shown.
         if (!isOpen || isMoving || isShowingPage) return
-        val enabled = strokeStyle != StrokeStyle.Disabled
+        // With no page in sight there is nowhere to draw.
+        val enabled = strokeStyle != StrokeStyle.Disabled && regions?.isEmpty() != true
         if (strokeStyle == StrokeStyle.Pencil) disablePencilTilt() else restorePencilTilt()
+        if (enabled && areRegionsOutdated) {
+            touchHelper.setRawDrawingEnabled(false)
+            updateLimitRect()
+        }
         touchHelper.setRawDrawingEnabled(enabled)
         if (!enabled) return
 
@@ -146,10 +152,49 @@ internal class OnyxsdkPenArea(context: Context, messenger: BinaryMessenger, id: 
         Device.currentDevice().setStrokeParameters(TouchHelper.STROKE_STYLE_CHARCOAL, parameters)
     }
 
+    /** The visible pages relative to the app's window, or null if not known yet. */
+    private var regions: List<Rect>? = null
+    /** Whether [regions] has changed since it was given to the SDK. */
+    private var areRegionsOutdated = true
+
+    /** Returns whether the regions have changed. */
+    private fun updateRegions(params: Map<String, Any>?): Boolean {
+        val flat = (params?.get("regions") as? List<*>)?.map { (it as Number).toInt() } ?: return false
+        val newRegions = flat.chunked(4)
+            .map { (left, top, right, bottom) -> Rect(left, top, right, bottom) }
+            .filter { it.width() > 0 && it.height() > 0 }
+        if (newRegions == regions) return false
+        regions = newRegions
+        areRegionsOutdated = true
+        return true
+    }
+
+    /**
+     * Limits the live ink to the visible pages.
+     *
+     * The SDK wants rects relative to our view. Flutter puts a SurfaceView on
+     * a virtual display, where the view thinks it is in the screen's top left
+     * corner, so its own bounds would cover the menus above the page.
+     */
     private fun updateLimitRect() {
-        val limit = Rect()
-        view.getLocalVisibleRect(limit)
-        touchHelper.setLimitRect(limit, emptyList<Rect>())
+        areRegionsOutdated = false
+        val pages = regions
+        if (pages == null) {
+            val limit = Rect()
+            view.getLocalVisibleRect(limit)
+            touchHelper.setLimitRect(limit, emptyList<Rect>())
+            return
+        }
+        if (pages.isEmpty()) return
+
+        val window = IntArray(2)
+        getActivity()?.window?.decorView?.getLocationOnScreen(window)
+        val own = IntArray(2)
+        view.getLocationOnScreen(own)
+        touchHelper.setLimitRect(
+            pages.map { Rect(it).apply { offset(window[0] - own[0], window[1] - own[1]) } },
+            emptyList<Rect>()
+        )
     }
 
     private val touchHelper: TouchHelper by lazy { TouchHelper.create(view, callback) }
@@ -246,7 +291,7 @@ internal class OnyxsdkPenArea(context: Context, messenger: BinaryMessenger, id: 
         if (enabled) {
             touchHelper.openRawDrawing()
             isOpen = true
-            updateLimitRect()
+            areRegionsOutdated = true
             applyPen()
         } else {
             cancelRefresh()
@@ -314,8 +359,7 @@ internal class OnyxsdkPenArea(context: Context, messenger: BinaryMessenger, id: 
         channel.setMethodCallHandler(this)
         view.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             if (isOpen) {
-                touchHelper.setRawDrawingEnabled(false)
-                updateLimitRect()
+                areRegionsOutdated = true
                 applyPen()
             }
         }
@@ -330,6 +374,13 @@ internal class OnyxsdkPenArea(context: Context, messenger: BinaryMessenger, id: 
             val params = call.arguments<Map<String, Any>?>()
             val old = Triple(strokeStyle, strokeWidth, strokeColor)
             updateStroke(params)
+            if (updateRegions(params) && isOpen && !isPenDown && !isMoving) {
+                // Wait for the layout to settle, e.g. while a menu slides open.
+                touchHelper.setRawDrawingEnabled(false)
+                isShowingPage = true
+                handler.removeCallbacks(resumePen)
+                handler.postDelayed(resumePen, REDRAW_MS)
+            }
             if (old != Triple(strokeStyle, strokeWidth, strokeColor)) {
                 // Turning the pen off mid-stroke means no pen up is reported.
                 if (strokeStyle == StrokeStyle.Disabled) isPenDown = false

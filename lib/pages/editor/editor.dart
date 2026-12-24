@@ -1475,9 +1475,7 @@ class EditorState extends State<Editor> {
     final Widget canvas = OnyxPenOverlay(
       currentTool: currentTool,
       transformationController: _transformationController,
-      pageWidth: coreInfo.pages.isEmpty
-          ? EditorPage.defaultWidth
-          : coreInfo.pages.first.size.width,
+      pages: coreInfo.pages,
       enabled: !coreInfo.readOnly,
       child: gestureCanvas,
     );

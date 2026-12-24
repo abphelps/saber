@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:onyxsdk_pen/onyxsdk_pen.dart';
+import 'package:saber/data/editor/page.dart';
 import 'package:saber/data/extensions/matrix4_extensions.dart';
 import 'package:saber/data/tools/_tool.dart';
 import 'package:saber/data/tools/pen.dart';
@@ -17,7 +18,7 @@ class OnyxPenOverlay extends StatelessWidget {
     super.key,
     required this.currentTool,
     required this.transformationController,
-    required this.pageWidth,
+    required this.pages,
     required this.enabled,
     required this.child,
   });
@@ -25,8 +26,7 @@ class OnyxPenOverlay extends StatelessWidget {
   final Tool currentTool;
   final TransformationController transformationController;
 
-  /// The width of a page in page units, which is scaled to fit the canvas.
-  final double pageWidth;
+  final List<EditorPage> pages;
 
   /// Whether the fast pen may draw at all, e.g. false for read-only notes.
   final bool enabled;
@@ -68,8 +68,23 @@ class OnyxPenOverlay extends StatelessWidget {
     return width;
   }
 
+  /// Where each visible page is, so that ink stays off the menus.
+  List<Rect> _getPageRegions() => [
+    for (final page in pages)
+      if (page.innerCanvasKey.currentContext?.findRenderObject()
+          case final RenderBox box when box.attached && box.hasSize)
+        MatrixUtils.transformRect(
+          box.getTransformTo(null),
+          Offset.zero & box.size,
+        ),
+  ];
+
   @override
   Widget build(BuildContext context) {
+    // The width of a page in page units, which is scaled to fit the canvas.
+    final pageWidth = pages.isEmpty
+        ? EditorPage.defaultWidth
+        : pages.first.size.width;
     final isCurrentRoute = ModalRoute.of(context)?.isCurrent ?? true;
     final devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
     final tool = currentTool;
@@ -89,6 +104,7 @@ class OnyxPenOverlay extends StatelessWidget {
                 devicePixelRatio,
           ),
           viewport: transformationController,
+          getDrawableRegions: _getPageRegions,
           child: child!,
         ),
       ),

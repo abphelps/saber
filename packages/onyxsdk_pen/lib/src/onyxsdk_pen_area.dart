@@ -14,6 +14,7 @@ class OnyxSdkPenArea extends StatefulWidget {
     this.strokeColor = const Color(0xFF000000),
     this.strokeWidth = 3.0,
     this.viewport,
+    this.getDrawableRegions,
     required this.child,
   });
 
@@ -31,6 +32,12 @@ class OnyxSdkPenArea extends StatefulWidget {
   ///
   /// The screen uses a fast, rougher refresh until it stops moving.
   final Listenable? viewport;
+
+  /// Returns where the live ink may be drawn, in global logical pixels.
+  /// This is called after layout.
+  ///
+  /// If null, the live ink may be drawn anywhere in this widget.
+  final List<Rect> Function()? getDrawableRegions;
 
   final Widget child;
 
@@ -73,6 +80,46 @@ class _OnyxSdkPenAreaState extends State<OnyxSdkPenArea>
     return _isOnyxDevice = true;
   }
 
+  /// The drawable regions as a flat list of left, top, right, bottom
+  /// in physical pixels relative to the Flutter view.
+  List<int>? _findRegions() {
+    final renderBox = context.findRenderObject();
+    if (renderBox is! RenderBox || !renderBox.hasSize) return null;
+
+    final bounds = MatrixUtils.transformRect(
+      renderBox.getTransformTo(null),
+      Offset.zero & renderBox.size,
+    );
+    final devicePixelRatio = View.of(context).devicePixelRatio;
+    return [
+      for (final region in widget.getDrawableRegions?.call() ?? [bounds])
+        if (region.overlaps(bounds))
+          ...() {
+            final visible = region.intersect(bounds);
+            return [
+              (visible.left * devicePixelRatio).ceil(),
+              (visible.top * devicePixelRatio).ceil(),
+              (visible.right * devicePixelRatio).floor(),
+              (visible.bottom * devicePixelRatio).floor(),
+            ];
+          }(),
+    ];
+  }
+
+  var _isUpdateScheduled = false;
+
+  /// Sends the pen and its regions to the platform side after layout.
+  void _scheduleUpdate() {
+    if (_isUpdateScheduled || !isOnyxDevice) return;
+    _isUpdateScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _isUpdateScheduled = false;
+      if (!mounted) return;
+      _invoke('updateStroke', {...creationParams, 'regions': _findRegions()});
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
   /// Parameters to pass to the platform side
   Map<String, dynamic> get creationParams => <String, dynamic>{
     'refreshDelayMs': widget.refreshDelay.inMilliseconds,
@@ -95,7 +142,7 @@ class _OnyxSdkPenAreaState extends State<OnyxSdkPenArea>
   void _onPlatformViewCreated(int id) {
     _channel = MethodChannel('${viewType}_$id');
     // The widget may have changed while the view was being created.
-    _invoke('updateStroke', creationParams);
+    _scheduleUpdate();
   }
 
   void _onViewportMoved() => _invoke('viewportMoved', null);
@@ -111,7 +158,7 @@ class _OnyxSdkPenAreaState extends State<OnyxSdkPenArea>
 
     // Sent on every rebuild: the native side also refreshes the screen,
     // once the pen is up and the page has stopped moving.
-    _invoke('updateStroke', creationParams);
+    _scheduleUpdate();
   }
 
   @override
