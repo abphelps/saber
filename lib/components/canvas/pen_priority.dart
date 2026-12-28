@@ -17,6 +17,7 @@ class PenPriority {
   /// The last time the pen touched or hovered over the page.
   Duration? _lastSeen;
   int? _penDown;
+  bool get isPenDown => _penDown != null;
   final _touches = <int>{};
   final _ignoredTouches = <int>{};
 

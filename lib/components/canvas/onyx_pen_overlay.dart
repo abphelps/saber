@@ -9,6 +9,16 @@ import 'package:saber/data/tools/pen.dart';
 import 'package:saber/data/tools/select.dart';
 import 'package:sbn/tool_id.dart';
 
+/// Tells the fast pen layer that something on top of a page has changed,
+/// because the screen won't show it until the live ink is paused.
+final onyxPageChanges = OnyxPageChanges._();
+
+class OnyxPageChanges extends ChangeNotifier {
+  new _();
+
+  void notify() => notifyListeners();
+}
+
 /// The Onyx fast pen layer for the whole editor canvas.
 ///
 /// The Onyx SDK only supports one raw drawing session at a time,
@@ -85,7 +95,7 @@ class OnyxPenOverlay extends StatelessWidget {
     final pageWidth = pages.isEmpty
         ? EditorPage.defaultWidth
         : pages.first.size.width;
-    final pageChanges = Listenable.merge(pages);
+    final pageChanges = Listenable.merge([onyxPageChanges, ...pages]);
     final isCurrentRoute = ModalRoute.of(context)?.isCurrent ?? true;
     final devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
     final tool = currentTool;

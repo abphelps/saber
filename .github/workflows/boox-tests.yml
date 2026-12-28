@@ -40,7 +40,10 @@ jobs:
       - run: flutter pub get
       - run: dart run golden_screenshot:download_apple_fonts
 
-      - run: flutter test --no-pub
+      # The app store screenshots look different on purpose,
+      # and the nc tests use the original developer's server.
+      - name: Run tests
+        run: flutter test --no-pub $(ls test/*_test.dart | grep -vE "screenshot_goldens|nc_deletion|nc_upload_download")
 
       - name: Upload images of failed tests
         if: failure()

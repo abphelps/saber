@@ -97,7 +97,7 @@ class Editor extends StatefulWidget {
   State<Editor> createState() => EditorState();
 }
 
-class EditorState extends State<Editor> {
+class EditorState extends State<Editor> with WidgetsBindingObserver {
   final log = Logger('EditorState');
 
   late var coreInfo = EditorCoreInfo.placeholder;
@@ -183,6 +183,7 @@ class EditorState extends State<Editor> {
 
   @override
   void initState() {
+    WidgetsBinding.instance.addObserver(this);
     DynamicMaterialApp.addFullscreenListener(_setState);
 
     _initAsync();
@@ -982,7 +983,12 @@ class EditorState extends State<Editor> {
     syncer.downloader.bringToFront(syncFile);
   }
 
-  void autosaveAfterDelay() {
+  /// Saves the note soon.
+  ///
+  /// Use `isInHistory: false` if the change wasn't recorded in [history],
+  /// otherwise the note would look like it's already saved.
+  void autosaveAfterDelay({bool isInHistory = true}) {
+    if (!isInHistory) history.hasUnrecordedChange = true;
     if (history.isCurrentStateSaved) return cancelAutosaveAndMarkSaved();
 
     late final void Function() callback;
@@ -1012,25 +1018,42 @@ class EditorState extends State<Editor> {
   void cancelAutosaveAndMarkSaved() {
     _delayedSaveTimer?.cancel();
     savingState.value = .saved;
-    history.markLastChangeAsSaved();
+    history
+      ..hasUnrecordedChange = false
+      ..markLastChangeAsSaved();
   }
 
-  Future<void> saveToFile() async {
-    if (coreInfo.readOnly) return;
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // The system may close the app without warning once it's hidden
+    if (state == .hidden || state == .paused) unawaited(saveToFile());
+  }
 
-    switch (savingState.value) {
-      case .saved:
-        // avoid saving if nothing has changed
-        return;
-      case .saving:
-        // avoid saving if already saving
-        log.warning('saveToFile() called while already saving');
-        return;
-      case .waitingToSave:
-        // continue
-        _delayedSaveTimer?.cancel();
-        savingState.value = .saving;
+  /// Completes when the save that is in progress has finished.
+  Completer<void>? _ongoingSave;
+
+  /// Saves the note if it has changed.
+  /// If it's already being saved, this waits and then saves any newer changes.
+  Future<void> saveToFile() async {
+    while (_ongoingSave != null) {
+      await _ongoingSave!.future;
     }
+
+    // avoid saving if nothing has changed
+    if (coreInfo.readOnly || savingState.value == .saved) return;
+
+    final ongoingSave = _ongoingSave = Completer();
+    try {
+      await _saveToFile();
+    } finally {
+      _ongoingSave = null;
+      ongoingSave.complete();
+    }
+  }
+
+  Future<void> _saveToFile() async {
+    _delayedSaveTimer?.cancel();
+    savingState.value = .saving;
     if (history.isCurrentStateSaved) return cancelAutosaveAndMarkSaved();
 
     await _renameFileNow();
@@ -1038,6 +1061,8 @@ class EditorState extends State<Editor> {
     final filePath = coreInfo.filePath + Editor.extension;
     final Uint8List bson;
     final OrderedAssetCache assets;
+    final savedChange = history.lastChange;
+    history.hasUnrecordedChange = false;
     coreInfo.assetCache.allowRemovingAssets = false;
     try {
       (bson, assets) = coreInfo.saveToBinary(
@@ -1061,11 +1086,20 @@ class EditorState extends State<Editor> {
               ),
         FileManager.removeUnusedAssets(filePath, numAssets: assets.length),
       ]);
-      savingState.value = .saved;
-      history.markLastChangeAsSaved();
+      history.markAsSaved(savedChange);
+      if (history.isCurrentStateSaved) {
+        _delayedSaveTimer?.cancel();
+        savingState.value = .saved;
+      } else {
+        // The note was changed while it was being saved
+        savingState.value = .waitingToSave;
+        if (mounted) autosaveAfterDelay();
+      }
     } catch (e, st) {
       log.severe('Failed to save file: $e', e, st);
       savingState.value = .waitingToSave;
+      // [savedChange] may have included one
+      history.hasUnrecordedChange = true;
       if (kDebugMode) rethrow;
       return;
     }
@@ -1847,13 +1881,13 @@ class EditorState extends State<Editor> {
         if (coreInfo.readOnly) return;
         coreInfo.lineHeight = lineHeight;
         stows.lastLineHeight.value = lineHeight;
-        autosaveAfterDelay();
+        autosaveAfterDelay(isInHistory: false);
       }),
       setLineThickness: (lineThickness) => setState(() {
         if (coreInfo.readOnly) return;
         coreInfo.lineThickness = lineThickness;
         stows.lastLineThickness.value = lineThickness;
-        autosaveAfterDelay();
+        autosaveAfterDelay(isInHistory: false);
       }),
       removeBackgroundImage: () => setState(() {
         if (coreInfo.readOnly) return;
@@ -1863,7 +1897,7 @@ class EditorState extends State<Editor> {
         page.images.add(page.backgroundImage!);
         page.backgroundImage = null;
 
-        autosaveAfterDelay();
+        autosaveAfterDelay(isInHistory: false);
       }),
       redrawImage: () => setState(() {}),
       clearPage: () {
@@ -1872,7 +1906,7 @@ class EditorState extends State<Editor> {
       clearAllPages: clearAllPages,
       redrawAndSave: () => setState(() {
         if (coreInfo.readOnly) return;
-        autosaveAfterDelay();
+        autosaveAfterDelay(isInHistory: false);
       }),
       pickPhotos: _pickPhotos,
       importPdf: importPdf,
@@ -1934,7 +1968,7 @@ class EditorState extends State<Editor> {
         CanvasImage.activeListener
             .notifyListenersPlease(); // un-select active image
 
-        autosaveAfterDelay();
+        autosaveAfterDelay(isInHistory: false);
         setState(() {});
       },
       currentTool: currentTool,
@@ -1948,7 +1982,7 @@ class EditorState extends State<Editor> {
       currentPageIndex: currentPageIndex,
       redrawAndSave: () => setState(() {
         if (coreInfo.readOnly) return;
-        autosaveAfterDelay();
+        autosaveAfterDelay(isInHistory: false);
       }),
       insertPageAfter: insertPageAfter,
       duplicatePage: (int pageIndex) => setState(() {
@@ -2107,6 +2141,7 @@ class EditorState extends State<Editor> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     unawaited(_cleanUpAsync());
 
     DynamicMaterialApp.removeFullscreenListener(_setState);

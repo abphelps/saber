@@ -5,6 +5,7 @@ import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:saber/components/canvas/hud/canvas_gesture_lock_btn.dart';
 import 'package:saber/components/canvas/hud/canvas_zoom_indicator.dart';
+import 'package:saber/components/canvas/onyx_pen_overlay.dart';
 import 'package:saber/data/extensions/matrix4_extensions.dart';
 import 'package:saber/i18n/strings.g.dart';
 
@@ -37,7 +38,19 @@ class CanvasHud extends HookWidget {
 
     /// A timer to set the opacity to 0 after inactivity
     final hideTimer = useRef<Timer?>(null);
-    useEffect(() => hideTimer.value?.cancel, [hideTimer.value]);
+    useEffect(
+      () =>
+          () => hideTimer.value?.cancel(),
+      const [],
+    );
+
+    // The buttons appear and disappear on top of the page
+    useEffect(() {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => onyxPageChanges.notify(),
+      );
+      return null;
+    }, [opacity.value, zoomLock, singleFingerPanLock, axisAlignedPanLock]);
 
     void onTransform() {
       opacity.value = 1;
@@ -54,6 +67,7 @@ class CanvasHud extends HookWidget {
       ignoring: opacity.value < 0.5,
       child: AnimatedOpacity(
         opacity: opacity.value,
+        onEnd: onyxPageChanges.notify,
         duration: const Duration(milliseconds: 200),
         child: Stack(
           children: [

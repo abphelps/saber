@@ -365,8 +365,7 @@ class CanvasGestureDetectorState extends State<CanvasGestureDetector> {
     _snapZoomTimer?.cancel();
     final diffFrom1 = (scale - 1).abs();
     // allow 0.001 leeway for floating point error
-    if (diffFrom1 < 0.05 && diffFrom1 > 0.001)
-      _snapZoomTimer = Timer(const Duration(milliseconds: 200), resetZoom);
+    if (diffFrom1 < 0.05 && diffFrom1 > 0.001) _startSnapZoomTimer();
 
     if (scale < 1) {
       // horizontally center pages if zoomed out
@@ -394,6 +393,17 @@ class CanvasGestureDetectorState extends State<CanvasGestureDetector> {
         1,
       );
     }
+  }
+
+  void _startSnapZoomTimer() {
+    _snapZoomTimer = Timer(const Duration(milliseconds: 200), () {
+      if (_penPriority.isPenDown) {
+        // Don't move the page under the pen
+        _startSnapZoomTimer();
+      } else {
+        resetZoom();
+      }
+    });
   }
 
   /// Resets the zoom level to 1.0x
@@ -575,6 +585,7 @@ class CanvasGestureDetectorState extends State<CanvasGestureDetector> {
 
   @override
   void dispose() {
+    _snapZoomTimer?.cancel();
     CanvasTransformCache.add(
       widget.filePath,
       widget._transformationController.value,

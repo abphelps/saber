@@ -25,6 +25,10 @@ class EditorHistory {
   /// This is used to determine whether an autosave is needed.
   Historic? _lastSaved;
 
+  /// Whether something that can't be undone has changed since the last save,
+  /// e.g. the line height.
+  var hasUnrecordedChange = false;
+
   /// True if redo is possible.
   /// We don't directly clear [_future] because we sometimes need to
   /// reject strokes (i.e. accidental strokes when zooming).
@@ -89,9 +93,16 @@ class EditorHistory {
   /// Marks the last change as saved to disk.
   /// This does not modify the history stacks, but allows us to know
   /// whether the current state is saved or not.
-  void markLastChangeAsSaved() {
-    _lastSaved = _past.lastOrNull;
+  void markLastChangeAsSaved() => markAsSaved(lastChange);
+
+  /// Marks the state just after [change] as saved to disk,
+  /// where [change] was the [lastChange] when the file was written.
+  void markAsSaved(Historic? change) {
+    _lastSaved = change;
   }
+
+  /// The last change in the current state, or null if there isn't one.
+  Historic? get lastChange => _past.lastOrNull;
 
   /// Whether the current state is saved to disk.
   ///
@@ -99,7 +110,7 @@ class EditorHistory {
   /// not whether _past is empty. This is because _past items can be discarded
   /// if the history exceeds [maxHistoryLength].
   bool get isCurrentStateSaved {
-    return _past.lastOrNull == _lastSaved;
+    return !hasUnrecordedChange && _past.lastOrNull == _lastSaved;
   }
 
   /// Removes the last history item due to a rejected stroke.

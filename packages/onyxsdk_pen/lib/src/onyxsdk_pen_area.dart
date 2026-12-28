@@ -167,7 +167,11 @@ class _OnyxSdkPenAreaState extends State<OnyxSdkPenArea>
   /// Tells the platform side about the pen even while raw drawing is paused,
   /// so that it can be brought back early.
   void _onPointer(PointerEvent event) {
-    if (event.kind != .stylus) return;
+    if (event.kind != .stylus) {
+      // A tap may have changed something, e.g. selected an image
+      if (event is PointerUpEvent) _onPageChanged();
+      return;
+    }
     switch (event) {
       case PointerHoverEvent():
         // There can be hundreds of these per second
