@@ -13,6 +13,7 @@ import 'package:flutter_quill/flutter_quill.dart' as flutter_quill;
 import 'package:keybinder/keybinder.dart';
 import 'package:logging/logging.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:onyxsdk_pen/onyxsdk_pen.dart';
 import 'package:path/path.dart' as p;
 import 'package:pdfrx/pdfrx.dart';
 import 'package:saber/components/canvas/_asset_cache.dart';
@@ -2143,6 +2144,7 @@ class EditorState extends State<Editor> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_cleanUpAsync());
+    if (stows.refreshAfterClosingNote.value) unawaited(_refreshScreen());
 
     DynamicMaterialApp.removeFullscreenListener(_setState);
 
@@ -2160,6 +2162,18 @@ class EditorState extends State<Editor> with WidgetsBindingObserver {
     stows.lastShapePenOptions.notifyListeners();
 
     super.dispose();
+  }
+
+  /// Clears the ghost of this note from a Boox screen.
+  static Future<void> _refreshScreen() async {
+    try {
+      await OnyxsdkPenPlatform.instance.refreshScreen(
+        // Let the next page finish drawing
+        delay: const Duration(milliseconds: 400),
+      );
+    } on MissingPluginException {
+      // Not on Android
+    }
   }
 
   Future<void> _cleanUpAsync() async {

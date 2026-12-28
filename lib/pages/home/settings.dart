@@ -547,6 +547,12 @@ class _SettingsPageState extends State<SettingsPage> {
                   icon: Icons.back_hand_outlined,
                   pref: stows.ignoreTouchWhileWriting,
                 ),
+                SettingsSwitch(
+                  title: 'Refresh screen after closing a note',
+                  subtitle: 'Flashes once to clear leftover ink (Boox only)',
+                  icon: Icons.refresh,
+                  pref: stows.refreshAfterClosingNote,
+                ),
                 SettingsDropdown(
                   title: 'Highlighter strength',
                   subtitle: 'How strong highlights look on the page',

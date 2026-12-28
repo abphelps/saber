@@ -24,6 +24,11 @@ abstract class OnyxsdkPenPlatform extends PlatformInterface {
 
   Future<bool> isOnyxDevice() async => false;
 
+  /// Fully refreshes the screen after [delay],
+  /// which flashes but clears any ghosting.
+  /// This does nothing if this isn't an Onyx device.
+  Future<void> refreshScreen({Duration delay = Duration.zero}) async {}
+
   /// Returns what the pen and screen did recently, for problem reports.
   /// This has times and pen events, but not what was written.
   /// It's null if this isn't an Onyx device.

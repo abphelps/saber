@@ -15,6 +15,10 @@ class MethodChannelOnyxsdkPen extends OnyxsdkPenPlatform {
   }
 
   @override
+  Future<void> refreshScreen({Duration delay = Duration.zero}) =>
+      methodChannel.invokeMethod<void>('refreshScreen', delay.inMilliseconds);
+
+  @override
   Future<String?> getPenReport() =>
       methodChannel.invokeMethod<String>('getPenReport');
 }

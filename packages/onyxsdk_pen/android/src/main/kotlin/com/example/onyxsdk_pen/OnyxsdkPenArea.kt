@@ -76,7 +76,8 @@ internal class OnyxsdkPenArea(context: Context, messenger: BinaryMessenger, id: 
          takes them are unacceptable. Make it white if visually indistinguishable
          from white and colorful otherwise.
         */
-        if (dest[1] < 0.05) {
+        val isGray = dest[1] < 0.05
+        if (isGray) {
             dest[1] = 0.0f
         } else {
             dest[1] = 1.0f
@@ -89,6 +90,10 @@ internal class OnyxsdkPenArea(context: Context, messenger: BinaryMessenger, id: 
         */
         if (dest[2] < 0.2) {
             dest[2] = 0.0f
+        } else if (isGray) {
+            // Light grays may be drawn as white, which can't be seen,
+            // so draw them as a mid gray until the page is shown.
+            if (dest[2] < 0.95) dest[2] = minOf(dest[2], 0.5f)
         } else {
             dest[2] = 1.0f
         }

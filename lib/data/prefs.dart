@@ -326,6 +326,14 @@ class Stows {
     true,
     volatile: !_isOnMainIsolate,
   );
+
+  /// Whether a Boox screen is fully refreshed when a note is closed,
+  /// so that the note doesn't leave a ghost behind.
+  final refreshAfterClosingNote = PlainStow(
+    'refreshAfterClosingNote',
+    true,
+    volatile: !_isOnMainIsolate,
+  );
   final templateLineStyle = PlainStow(
     'templateLineStyle',
     TemplateLineStyle.black2,

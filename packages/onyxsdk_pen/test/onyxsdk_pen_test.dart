@@ -9,6 +9,9 @@ class MockOnyxsdkPenPlatform
   @override
   Future<bool> isOnyxDevice() => Future.value(false);
   @override
+  Future<void> refreshScreen({Duration delay = Duration.zero}) =>
+      Future.value();
+  @override
   Future<String?> getPenReport() => Future.value(null);
 }
 

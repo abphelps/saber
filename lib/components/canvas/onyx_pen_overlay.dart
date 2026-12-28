@@ -5,6 +5,7 @@ import 'package:onyxsdk_pen/onyxsdk_pen.dart';
 import 'package:saber/data/editor/page.dart';
 import 'package:saber/data/extensions/matrix4_extensions.dart';
 import 'package:saber/data/tools/_tool.dart';
+import 'package:saber/data/tools/laser_pointer.dart';
 import 'package:saber/data/tools/pen.dart';
 import 'package:saber/data/tools/select.dart';
 import 'package:sbn/tool_id.dart';
@@ -107,7 +108,11 @@ class OnyxPenOverlay extends StatelessWidget {
         builder: (context, child) => OnyxSdkPenArea(
           refreshDelay: const Duration(seconds: 1),
           strokeStyle: isCurrentRoute ? _strokeStyle : OnyxStrokeStyle.disabled,
-          strokeColor: tool is Pen ? tool.color : Colors.black,
+          strokeColor: switch (tool) {
+            Pen() => tool.color,
+            LaserPointer() => LaserPointer.outerColor,
+            _ => Colors.black,
+          },
           strokeWidth: _strokeWidth(
             // Pages are never stretched to fill a wider canvas
             min(1, constraints.maxWidth / pageWidth) *

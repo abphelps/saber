@@ -1,7 +1,11 @@
 package com.example.onyxsdk_pen
 
 import android.app.Activity
+import android.os.Handler
+import android.os.Looper
 import androidx.annotation.NonNull
+import com.onyx.android.sdk.api.device.epd.EpdController
+import com.onyx.android.sdk.api.device.epd.UpdateMode
 import com.onyx.android.sdk.rx.RxManager
 
 import io.flutter.embedding.engine.plugins.FlutterPlugin
@@ -61,6 +65,15 @@ class OnyxsdkPenPlugin: FlutterPlugin, MethodCallHandler, ActivityAware {
   override fun onMethodCall(@NonNull call: MethodCall, @NonNull result: Result) {
     if (call.method == "isOnyxDevice") {
       result.success(isOnyxDevice())
+    } else if (call.method == "refreshScreen") {
+      // GC drives every pixel to black and back, which clears any ghosting
+      if (isOnyxDevice()) {
+        val delayMs = call.arguments<Number>()?.toLong() ?: 0L
+        Handler(Looper.getMainLooper()).postDelayed({
+          EpdController.repaintEveryThing(UpdateMode.GC)
+        }, delayMs)
+      }
+      result.success(null)
     } else if (call.method == "getPenReport") {
       result.success(
         if (!isOnyxDevice()) null else "${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE}, ${android.os.Build.DISPLAY}\n" +
