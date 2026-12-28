@@ -4,6 +4,12 @@ on:
   workflow_dispatch:
   push:
     branches: [boox-pen]
+    # These don't change the app.
+    paths-ignore:
+      - "test/**"
+      - "packages/**/test/**"
+      - ".github/workflows/boox-tests.yml"
+      - "**.md"
 
 jobs:
   build:

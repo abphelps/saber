@@ -1,0 +1,54 @@
+name: Boox tests
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [boox-pen]
+
+concurrency:
+  group: boox-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    name: App tests
+    runs-on: ubuntu-latest
+    container: ghcr.io/saber-notes/saber_test_env:latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - uses: actions/cache@v6.1.0
+        with:
+          path: |
+            .dart_tool/
+            build/
+            packages/**/.dart_tool/
+          key: boox-tests-${{ hashFiles('**/pubspec.yaml') }}-${{ github.run_id }}
+          restore-keys: |
+            boox-tests-${{ hashFiles('**/pubspec.yaml') }}-
+
+      - uses: adil192/setup-flutter-submodule@v3
+        with:
+          flutter-path: submodules/flutter
+
+      - run: flutter config --no-cli-animations
+      - run: flutter pub get
+      - run: dart run golden_screenshot:download_apple_fonts
+
+      - run: flutter test --no-pub
+
+      - name: Upload images of failed tests
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-failures
+          path: test/failures
+          if-no-files-found: ignore
+
+      - run: flutter analyze --no-pub
+        if: ${{ !cancelled() }}
