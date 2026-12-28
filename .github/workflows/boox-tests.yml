@@ -22,15 +22,20 @@ jobs:
 
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
+      # `hashFiles` fails when the cache is saved after the tests
+      - name: Hash pubspec.yaml
+        id: hash
+        run: echo "pubspec=${{ hashFiles('**/pubspec.yaml') }}" >> "$GITHUB_OUTPUT"
+
       - uses: actions/cache@v6.1.0
         with:
           path: |
             .dart_tool/
             build/
             packages/**/.dart_tool/
-          key: boox-tests-${{ hashFiles('**/pubspec.yaml') }}-${{ github.run_id }}
+          key: boox-tests-${{ steps.hash.outputs.pubspec }}-${{ github.run_id }}
           restore-keys: |
-            boox-tests-${{ hashFiles('**/pubspec.yaml') }}-
+            boox-tests-${{ steps.hash.outputs.pubspec }}-
 
       - uses: adil192/setup-flutter-submodule@v3
         with:
