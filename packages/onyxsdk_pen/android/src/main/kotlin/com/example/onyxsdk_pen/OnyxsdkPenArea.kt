@@ -105,28 +105,81 @@ internal class OnyxsdkPenArea(context: Context, messenger: BinaryMessenger, id: 
         }
     }
 
-    /**
-     * Turns raw drawing on or off to match the current stroke style.
-     * Enabling raw drawing resets the SDK's pen settings,
-     * so they are set again after every enable.
-     */
-    private fun applyPen() {
-        // The pen comes back on by itself after the page has been shown.
-        if (!isOpen || isMoving || isShowingPage) return
-        // With no page in sight there is nowhere to draw.
-        val enabled = strokeStyle != StrokeStyle.Disabled && regions?.isEmpty() != true
-        if (strokeStyle == StrokeStyle.Pencil) disablePencilTilt() else restorePencilTilt()
-        if (enabled && areRegionsOutdated) {
-            touchHelper.setRawDrawingEnabled(false)
-            updateLimitRect()
+    private val clock = object : PenClock {
+        /** All SDK calls, including the delayed ones, run on the main thread. */
+        private val handler = Handler(Looper.getMainLooper())
+        override fun now() = SystemClock.uptimeMillis()
+        override fun post(task: Runnable, delayMs: Long) {
+            handler.postDelayed(task, delayMs)
         }
-        touchHelper.setRawDrawingEnabled(enabled)
-        if (!enabled) return
-
-        touchHelper.setStrokeStyle(strokeStyleToOnyx(strokeStyle))
-        touchHelper.setStrokeWidth(strokeWidth)
-        touchHelper.setStrokeColor(strokeColor)
+        override fun cancel(task: Runnable) = handler.removeCallbacks(task)
+        fun onMainThread(task: () -> Unit) {
+            handler.post(task)
+        }
     }
+
+    private var isInkOn = false
+    /** When live ink was last turned on. */
+    private var inkOnAt = 0L
+
+    private val hardware = object : PenHardware {
+        /**
+         * Enabling raw drawing resets the SDK's pen settings,
+         * so they are set again after every enable.
+         */
+        override fun startInk() {
+            if (strokeStyle == StrokeStyle.Pencil) disablePencilTilt() else restorePencilTilt()
+            if (areRegionsOutdated) {
+                touchHelper.setRawDrawingEnabled(false)
+                updateLimitRect()
+            }
+            touchHelper.setRawDrawingEnabled(true)
+            touchHelper.setStrokeStyle(strokeStyleToOnyx(strokeStyle))
+            touchHelper.setStrokeWidth(strokeWidth)
+            touchHelper.setStrokeColor(strokeColor)
+            if (!isInkOn) {
+                isInkOn = true
+                inkOnAt = clock.now()
+                log("ink on")
+            }
+        }
+
+        override fun stopInk() {
+            if (strokeStyle != StrokeStyle.Pencil) restorePencilTilt()
+            touchHelper.setRawDrawingEnabled(false)
+            if (isInkOn) log("ink off")
+            isInkOn = false
+        }
+
+        /**
+         * GU only changes the pixels that differ. GC would drive the whole
+         * page to black and back, which is seen as a dark flash.
+         */
+        override fun showPage() {
+            EpdController.invalidate(view, UpdateMode.GU)
+            log("show page")
+        }
+
+        override fun setFastScreen(enabled: Boolean) {
+            if (enabled) {
+                EpdController.applyTransientUpdate(UpdateMode.ANIMATION_X)
+            } else {
+                EpdController.clearTransientUpdate(true)
+            }
+            log("fast screen $enabled")
+        }
+    }
+
+    private val pen = PenController(
+        hardware,
+        clock,
+        refreshDelayMs = (creationParams?.get("refreshDelayMs") as? Number)?.toLong() ?: 1000L
+    )
+
+    private fun log(event: String) = PenLog.add(clock.now(), event)
+
+    /** Whether the tool uses live ink, and there is a page in sight. */
+    private fun canDraw() = strokeStyle != StrokeStyle.Disabled && regions?.isEmpty() != true
 
     /** The device's own pencil parameters, while ours are in use. */
     private var savedPencilParameters: FloatArray? = null
@@ -205,74 +258,17 @@ internal class OnyxsdkPenArea(context: Context, messenger: BinaryMessenger, id: 
         return view
     }
 
-    /** All SDK calls, including the delayed refresh, run on the main thread. */
-    private val handler = Handler(Looper.getMainLooper())
-    private var isOpen = false
-    private val refreshDelayMs: Long =
-        (creationParams?.get("refreshDelayMs") as? Number)?.toLong() ?: 1000L
-
-    /** Whether the pen is on the screen, drawing live ink. */
-    private var isPenDown = false
-    /** Whether the page is being scrolled or zoomed. */
-    private var isMoving = false
-    /** Whether raw drawing is paused so that the page can reach the screen. */
-    private var isShowingPage = false
-    /** When raw drawing was last paused to show the page. */
-    private var pausedAt = 0L
-    /** When the pen last touched or hovered over the page. */
-    private var penSeenAt = 0L
-    private var isRefreshScheduled = false
-
-    private val refresh = Runnable {
-        isRefreshScheduled = false
-        // Pausing the pen just before it touches would make the stroke lag,
-        // so wait for it to leave.
-        val isPenNear = SystemClock.uptimeMillis() - penSeenAt < PEN_NEAR_MS
-        if (isPenNear && strokeStyle != StrokeStyle.Disabled) {
-            scheduleRefresh(PEN_NEAR_MS)
-        } else {
-            showPage()
-        }
-    }
-    private val resumePen = Runnable {
-        isShowingPage = false
-        applyPen()
-    }
-    private val stopMoving = Runnable { endMoving() }
-
-    private fun cancelRefresh() {
-        handler.removeCallbacks(refresh)
-        isRefreshScheduled = false
-    }
-
-    private fun scheduleRefresh(delayMs: Long) {
-        cancelRefresh()
-        isRefreshScheduled = true
-        handler.postDelayed(refresh, delayMs)
-    }
-
-    private fun onPenDown() {
-        isPenDown = true
-        cancelRefresh()
-    }
-
-    private fun onPenUp() {
-        isPenDown = false
-        penSeenAt = SystemClock.uptimeMillis()
-        scheduleRefresh(refreshDelayMs)
-    }
-
     private val callback: RawInputCallback = object: RawInputCallback() {
         override fun onBeginRawDrawing(b: Boolean, touchPoint: TouchPoint) {
-            handler.post { onPenDown() }
+            clock.onMainThread { onInkDown("ink stroke begins") }
         }
 
         override fun onEndRawDrawing(b: Boolean, touchPoint: TouchPoint) {
-            handler.post { onPenUp() }
+            clock.onMainThread { onInkUp("ink stroke ends") }
         }
 
         override fun onPenActive(touchPoint: TouchPoint) {
-            handler.post { onPenNear() }
+            clock.onMainThread { onPenNear("SDK") }
         }
 
         override fun onRawDrawingTouchPointMoveReceived(touchPoint: TouchPoint) {}
@@ -280,11 +276,11 @@ internal class OnyxsdkPenArea(context: Context, messenger: BinaryMessenger, id: 
         override fun onRawDrawingTouchPointListReceived(touchPointList: TouchPointList) {}
 
         override fun onBeginRawErasing(b: Boolean, touchPoint: TouchPoint) {
-            handler.post { onPenDown() }
+            clock.onMainThread { onInkDown("eraser begins") }
         }
 
         override fun onEndRawErasing(b: Boolean, touchPoint: TouchPoint) {
-            handler.post { onPenUp() }
+            clock.onMainThread { onInkUp("eraser ends") }
         }
 
         override fun onRawErasingTouchPointMoveReceived(touchPoint: TouchPoint) {}
@@ -304,166 +300,96 @@ internal class OnyxsdkPenArea(context: Context, messenger: BinaryMessenger, id: 
     }
 
     private fun setDraw(enabled: Boolean) {
-        if (enabled == isOpen) return
+        if (enabled == pen.isOpen) return
+        log(if (enabled) "open" else "close")
         if (enabled) {
             touchHelper.openRawDrawing()
-            isOpen = true
             areRegionsOutdated = true
-            applyPen()
+            pen.open()
         } else {
-            cancelRefresh()
-            handler.removeCallbacks(resumePen)
-            handler.removeCallbacks(stopMoving)
-            if (isMoving) EpdController.clearTransientUpdate(true)
-            isMoving = false
-            isShowingPage = false
-            isPenDown = false
-            isOpen = false
+            pen.close()
             restorePencilTilt()
             touchHelper.closeRawDrawing()
+            isInkOn = false
         }
     }
 
-    /**
-     * Shows the page as Flutter drew it, replacing the live ink.
-     *
-     * Raw drawing holds the screen, so it is paused while the page is shown.
-     * GU only changes the pixels that differ. GC would drive the whole page
-     * to black and back, which is seen as a dark flash.
-     */
-    private fun showPage() {
-        if (!isOpen || isMoving || isPenDown) return
-        touchHelper.setRawDrawingEnabled(false)
-        EpdController.invalidate(view, UpdateMode.GU)
-        if (strokeStyle == StrokeStyle.Disabled) return
-        pausePen(SHOW_PAGE_MS)
+    private fun onInkDown(event: String) {
+        log(event)
+        pen.onInkDown()
     }
 
-    private fun pausePen(durationMs: Long) {
-        isShowingPage = true
-        pausedAt = SystemClock.uptimeMillis()
-        handler.removeCallbacks(resumePen)
-        handler.postDelayed(resumePen, durationMs)
+    private fun onInkUp(event: String) {
+        log(event)
+        pen.onInkUp()
     }
 
-    /** Uses the screen's fast animation mode until the page stops moving. */
-    private fun onViewportMoved() {
-        if (!isOpen || isPenDown) return
-        if (!isMoving) {
-            isMoving = true
-            isShowingPage = false
-            cancelRefresh()
-            handler.removeCallbacks(resumePen)
-            touchHelper.setRawDrawingEnabled(false)
-            EpdController.applyTransientUpdate(UpdateMode.ANIMATION_X)
-        }
-        handler.removeCallbacks(stopMoving)
-        handler.postDelayed(stopMoving, MOVE_SETTLE_MS)
+    private fun onPenNear(source: String) {
+        log("pen near ($source)")
+        pen.onPenNear()
     }
 
-    private fun endMoving() {
-        if (!isMoving) return
-        isMoving = false
-        EpdController.clearTransientUpdate(true)
-        showPage()
+    /** Flutter says that the pen touched the page at [touchedAt]. */
+    private fun onPointerDown(touchedAt: Long) {
+        val now = clock.now()
+        val wasInkOn = isInkOn
+        pen.onPointerDown()
+        if (!canDraw()) return
+        val waitMs = if (isInkOn) maxOf(0L, inkOnAt - touchedAt) else now - touchedAt
+        PenLog.addStroke(waitMs)
+        log("pen down ${now - touchedAt} ms ago, ink was ${if (wasInkOn) "on" else "off"}, waited $waitMs ms")
     }
 
-    /** Gets the pen ready before it touches, if raw drawing is paused. */
-    private fun onPenNear() {
-        val now = SystemClock.uptimeMillis()
-        penSeenAt = now
-        if (!isOpen || isPenDown) return
-        if (isMoving) {
-            handler.removeCallbacks(stopMoving)
-            endMoving()
-        } else if (isShowingPage) {
-            handler.removeCallbacks(resumePen)
-            handler.postDelayed(resumePen, maxOf(0L, pausedAt + MIN_SHOW_PAGE_MS - now))
-            // The page may not have reached the screen, so show it again later.
-            scheduleRefresh(refreshDelayMs)
-        }
-    }
-
-    /**
-     * Brings raw drawing back at once if it was paused when the pen touched.
-     * Live ink matters more than a clean page, which is shown after the stroke.
-     */
-    private fun onFlutterPenDown() {
-        if (!isOpen || strokeStyle == StrokeStyle.Disabled) return
-        // The SDK doesn't report a stroke that began while it was paused.
-        onPenDown()
-        if (!isMoving && !isShowingPage) return
-        handler.removeCallbacks(stopMoving)
-        handler.removeCallbacks(resumePen)
-        if (isMoving) EpdController.clearTransientUpdate(true)
-        isMoving = false
-        isShowingPage = false
-        applyPen()
-    }
-
-    private fun onFlutterPenUp() {
-        if (isOpen && isPenDown) onPenUp()
-    }
-
-    companion object {
-        /** How long a page takes to reach the screen with raw drawing off. */
-        private const val SHOW_PAGE_MS = 300L
-        /** The same, when the pen is about to touch. */
-        private const val MIN_SHOW_PAGE_MS = 100L
-        /** How long after it was last seen that the pen counts as near. */
-        private const val PEN_NEAR_MS = 250L
-        /** How long after the last movement the page counts as still. */
-        private const val MOVE_SETTLE_MS = 250L
-        /** Long enough for Flutter to draw a change before it is shown. */
-        private const val REDRAW_MS = 100L
+    private fun onPointerUp() {
+        log("pen up")
+        pen.onPointerUp()
     }
 
     init {
         channel.setMethodCallHandler(this)
         view.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            if (isOpen) {
-                areRegionsOutdated = true
-                applyPen()
-            }
+            areRegionsOutdated = true
+            pen.onPenChanged(canDraw())
         }
 
         @Suppress("UNCHECKED_CAST")
         updateStroke(creationParams as Map<String, Any>?)
+        pen.onPenChanged(canDraw())
         setDraw(true)
     }
 
     override fun onMethodCall(@NonNull call: MethodCall, @NonNull result: Result) {
         if (call.method == "updateStroke") {
             val params = call.arguments<Map<String, Any>?>()
-            val old = Triple(strokeStyle, strokeWidth, strokeColor)
+            val oldPen = Triple(strokeStyle, strokeWidth, strokeColor)
+            val couldDraw = canDraw()
             updateStroke(params)
-            if (updateRegions(params) && isOpen && !isPenDown && !isMoving) {
-                // Wait for the layout to settle, e.g. while a menu slides open.
-                touchHelper.setRawDrawingEnabled(false)
-                pausePen(REDRAW_MS)
+            val havePagesMoved = updateRegions(params)
+            if (oldPen != Triple(strokeStyle, strokeWidth, strokeColor) || couldDraw != canDraw()) {
+                log("pen is $strokeStyle, width $strokeWidth, can draw ${canDraw()}")
+                pen.onPenChanged(canDraw())
             }
-            if (old != Triple(strokeStyle, strokeWidth, strokeColor)) {
-                // Turning the pen off mid-stroke means no pen up is reported.
-                if (strokeStyle == StrokeStyle.Disabled) isPenDown = false
-                applyPen()
+            if (havePagesMoved) {
+                log("pages are at ${regions?.joinToString { it.toShortString() }}")
+                pen.onPagesMoved()
             }
-            // Show whatever changed on the page while the pen held the screen.
-            // After a stroke, the refresh from lifting the pen does this.
-            if (!isPenDown && !isMoving && !isRefreshScheduled) {
-                scheduleRefresh(REDRAW_MS)
-            }
+            pen.onPageChanged()
+            result.success(null)
+        } else if (call.method == "pageChanged") {
+            pen.onPageChanged()
             result.success(null)
         } else if (call.method == "viewportMoved") {
-            onViewportMoved()
+            if (!pen.isMoving) log("scroll or zoom")
+            pen.onViewportMoved()
             result.success(null)
         } else if (call.method == "penNear") {
-            onPenNear()
+            onPenNear("Flutter")
             result.success(null)
         } else if (call.method == "penDown") {
-            onFlutterPenDown()
+            onPointerDown(call.arguments<Number>()?.toLong() ?: clock.now())
             result.success(null)
         } else if (call.method == "penUp") {
-            onFlutterPenUp()
+            onPointerUp()
             result.success(null)
         } else if (call.method == "setDraw") {
             setDraw(call.arguments<Boolean>()!!)

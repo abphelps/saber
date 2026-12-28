@@ -56,7 +56,7 @@ jobs:
           echo "ANDROID_NDK_ROOT=$ndk" >> $GITHUB_ENV
           echo "JAVA_HOME=$JAVA_HOME_25_X64" >> $GITHUB_ENV
 
-      - run: flutter build apk --target-platform android-arm64 --dart-define=UPDATE_CHECK="false"
+      - run: flutter build apk --target-platform android-arm64 --dart-define=UPDATE_CHECK="false" --dart-define=BOOX_BUILD="$GITHUB_RUN_NUMBER"
 
       - name: Publish the APK as a release
         env:

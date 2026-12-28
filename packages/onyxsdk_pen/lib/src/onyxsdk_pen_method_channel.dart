@@ -13,4 +13,8 @@ class MethodChannelOnyxsdkPen extends OnyxsdkPenPlatform {
     final isOnyxDevice = await methodChannel.invokeMethod<bool>('isOnyxDevice');
     return isOnyxDevice ?? false;
   }
+
+  @override
+  Future<String?> getPenReport() =>
+      methodChannel.invokeMethod<String>('getPenReport');
 }

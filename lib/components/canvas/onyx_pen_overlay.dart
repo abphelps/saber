@@ -85,6 +85,7 @@ class OnyxPenOverlay extends StatelessWidget {
     final pageWidth = pages.isEmpty
         ? EditorPage.defaultWidth
         : pages.first.size.width;
+    final pageChanges = Listenable.merge(pages);
     final isCurrentRoute = ModalRoute.of(context)?.isCurrent ?? true;
     final devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
     final tool = currentTool;
@@ -104,6 +105,7 @@ class OnyxPenOverlay extends StatelessWidget {
                 devicePixelRatio,
           ),
           viewport: transformationController,
+          pageChanges: pageChanges,
           getDrawableRegions: _getPageRegions,
           child: child!,
         ),

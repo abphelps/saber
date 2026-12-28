@@ -8,6 +8,8 @@ class MockOnyxsdkPenPlatform
     implements OnyxsdkPenPlatform {
   @override
   Future<bool> isOnyxDevice() => Future.value(false);
+  @override
+  Future<String?> getPenReport() => Future.value(null);
 }
 
 void main() {

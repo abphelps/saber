@@ -52,3 +52,19 @@ jobs:
 
       - run: flutter analyze --no-pub
         if: ${{ !cancelled() }}
+
+  pen:
+    name: Pen timing tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Test the pen against a simulated Boox
+        working-directory: packages/onyxsdk_pen/android
+        run: |
+          kotlinc src/main/kotlin/com/example/onyxsdk_pen/PenController.kt \
+            src/test/kotlin/com/example/onyxsdk_pen/PenControllerTest.kt \
+            -include-runtime -d pen.jar
+          java -jar pen.jar 10000

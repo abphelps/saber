@@ -14,6 +14,7 @@ class OnyxSdkPenArea extends StatefulWidget {
     this.strokeColor = const Color(0xFF000000),
     this.strokeWidth = 3.0,
     this.viewport,
+    this.pageChanges,
     this.getDrawableRegions,
     required this.child,
   });
@@ -32,6 +33,10 @@ class OnyxSdkPenArea extends StatefulWidget {
   ///
   /// The screen uses a fast, rougher refresh until it stops moving.
   final Listenable? viewport;
+
+  /// Notifies when something in the [child] is redrawn without this widget
+  /// being rebuilt, e.g. a stroke that fades away.
+  final Listenable? pageChanges;
 
   /// Returns where the live ink may be drawn, in global logical pixels.
   /// This is called after layout.
@@ -147,6 +152,15 @@ class _OnyxSdkPenAreaState extends State<OnyxSdkPenArea>
 
   void _onViewportMoved() => _invoke('viewportMoved', null);
 
+  /// Whether the stylus is on the screen.
+  var _isPenDown = false;
+
+  void _onPageChanged() {
+    // This happens for every point of a stroke,
+    // which is already shown by the live ink.
+    if (!_isPenDown) _invoke('pageChanged', null);
+  }
+
   /// When the platform side was last told that the pen is near.
   var _lastPenNear = Duration.zero;
 
@@ -162,8 +176,10 @@ class _OnyxSdkPenAreaState extends State<OnyxSdkPenArea>
         _lastPenNear = event.timeStamp;
         _invoke('penNear', null);
       case PointerDownEvent():
-        _invoke('penDown', null);
+        _isPenDown = true;
+        _invoke('penDown', event.timeStamp.inMilliseconds);
       case PointerUpEvent() || PointerCancelEvent():
+        _isPenDown = false;
         _invoke('penUp', null);
     }
   }
@@ -177,6 +193,11 @@ class _OnyxSdkPenAreaState extends State<OnyxSdkPenArea>
       widget.viewport?.addListener(_onViewportMoved);
     }
 
+    if (widget.pageChanges != oldWidget.pageChanges) {
+      oldWidget.pageChanges?.removeListener(_onPageChanged);
+      widget.pageChanges?.addListener(_onPageChanged);
+    }
+
     // Sent on every rebuild: the native side also refreshes the screen,
     // once the pen is up and the page has stopped moving.
     _scheduleUpdate();
@@ -186,6 +207,7 @@ class _OnyxSdkPenAreaState extends State<OnyxSdkPenArea>
   void initState() {
     WidgetsBinding.instance.addObserver(this);
     widget.viewport?.addListener(_onViewportMoved);
+    widget.pageChanges?.addListener(_onPageChanged);
     super.initState();
   }
 
@@ -193,6 +215,7 @@ class _OnyxSdkPenAreaState extends State<OnyxSdkPenArea>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     widget.viewport?.removeListener(_onViewportMoved);
+    widget.pageChanges?.removeListener(_onPageChanged);
     super.dispose();
   }
 

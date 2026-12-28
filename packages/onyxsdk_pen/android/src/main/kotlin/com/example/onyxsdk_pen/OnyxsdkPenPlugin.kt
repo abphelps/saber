@@ -56,9 +56,16 @@ class OnyxsdkPenPlugin: FlutterPlugin, MethodCallHandler, ActivityAware {
       )
   }
 
+  private fun isOnyxDevice() = android.os.Build.BRAND.lowercase() == "onyx"
+
   override fun onMethodCall(@NonNull call: MethodCall, @NonNull result: Result) {
     if (call.method == "isOnyxDevice") {
-      result.success(android.os.Build.BRAND.lowercase() == "onyx")
+      result.success(isOnyxDevice())
+    } else if (call.method == "getPenReport") {
+      result.success(
+        if (!isOnyxDevice()) null else "${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE}, ${android.os.Build.DISPLAY}\n" +
+          PenLog.report(android.os.SystemClock.uptimeMillis())
+      )
     } else {
       result.notImplemented()
     }

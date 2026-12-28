@@ -1,12 +1,18 @@
+import 'dart:convert';
+
 import 'package:flutter/gestures.dart';
+import 'package:logging/logging.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:onyxsdk_pen/onyxsdk_pen.dart';
 import 'package:saber/components/canvas/canvas_background_preview.dart';
 import 'package:saber/components/canvas/canvas_image_dialog.dart';
 import 'package:saber/components/canvas/inner_canvas.dart';
 import 'package:saber/data/editor/editor_core_info.dart';
 import 'package:saber/data/editor/page.dart';
 import 'package:saber/data/extensions/list_extensions.dart';
+import 'package:saber/data/file_manager/file_manager.dart';
 import 'package:saber/data/prefs.dart';
+import 'package:saber/data/version.dart';
 import 'package:saber/i18n/extensions/box_fit_localized.dart';
 import 'package:saber/i18n/extensions/canvas_background_pattern_localized.dart';
 import 'package:saber/i18n/strings.g.dart';
@@ -56,6 +62,34 @@ class EditorBottomSheet extends StatefulWidget {
 
 class _EditorBottomSheetState extends State<EditorBottomSheet> {
   static const imageBoxFits = <BoxFit>[.fill, .cover, .contain];
+  static final log = Logger('EditorBottomSheet');
+
+  /// What the Boox pen did before this sheet was opened, if this is a Boox.
+  String? _penReport;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPenReport();
+  }
+
+  Future<void> _loadPenReport() async {
+    try {
+      final report = await OnyxsdkPenPlatform.instance.getPenReport();
+      if (mounted) setState(() => _penReport = report);
+    } catch (e) {
+      log.fine('No pen report: $e');
+    }
+  }
+
+  Future<void> _sharePenReport(String report) async {
+    const build = String.fromEnvironment('BOOX_BUILD', defaultValue: 'local');
+    await FileManager.exportFile(
+      'saber-pen-report.txt',
+      utf8.encode('Saber $buildName, Boox build $build\n$report'),
+      context: context,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -332,6 +366,18 @@ class _EditorBottomSheetState extends State<EditorBottomSheet> {
                     }),
                   );
                 },
+              ),
+              const SizedBox(height: 16),
+            ],
+            if (_penReport case final report?) ...[
+              ListTile(
+                contentPadding: .zero,
+                leading: const Icon(Icons.bug_report),
+                title: const Text('Report a pen problem'),
+                subtitle: const Text(
+                  'Shares the last pen and screen timings, not your notes',
+                ),
+                onTap: () => _sharePenReport(report),
               ),
               const SizedBox(height: 16),
             ],

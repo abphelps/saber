@@ -23,4 +23,9 @@ abstract class OnyxsdkPenPlatform extends PlatformInterface {
   }
 
   Future<bool> isOnyxDevice() async => false;
+
+  /// Returns what the pen and screen did recently, for problem reports.
+  /// This has times and pen events, but not what was written.
+  /// It's null if this isn't an Onyx device.
+  Future<String?> getPenReport() async => null;
 }
