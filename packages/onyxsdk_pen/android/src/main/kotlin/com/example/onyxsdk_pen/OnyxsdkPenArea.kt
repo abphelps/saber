@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.SurfaceView
 import android.view.View
 import com.onyx.android.sdk.data.note.TouchPoint
@@ -216,11 +217,22 @@ internal class OnyxsdkPenArea(context: Context, messenger: BinaryMessenger, id: 
     private var isMoving = false
     /** Whether raw drawing is paused so that the page can reach the screen. */
     private var isShowingPage = false
+    /** When raw drawing was last paused to show the page. */
+    private var pausedAt = 0L
+    /** When the pen last touched or hovered over the page. */
+    private var penSeenAt = 0L
     private var isRefreshScheduled = false
 
     private val refresh = Runnable {
         isRefreshScheduled = false
-        showPage()
+        // Pausing the pen just before it touches would make the stroke lag,
+        // so wait for it to leave.
+        val isPenNear = SystemClock.uptimeMillis() - penSeenAt < PEN_NEAR_MS
+        if (isPenNear && strokeStyle != StrokeStyle.Disabled) {
+            scheduleRefresh(PEN_NEAR_MS)
+        } else {
+            showPage()
+        }
     }
     private val resumePen = Runnable {
         isShowingPage = false
@@ -246,6 +258,7 @@ internal class OnyxsdkPenArea(context: Context, messenger: BinaryMessenger, id: 
 
     private fun onPenUp() {
         isPenDown = false
+        penSeenAt = SystemClock.uptimeMillis()
         scheduleRefresh(refreshDelayMs)
     }
 
@@ -256,6 +269,10 @@ internal class OnyxsdkPenArea(context: Context, messenger: BinaryMessenger, id: 
 
         override fun onEndRawDrawing(b: Boolean, touchPoint: TouchPoint) {
             handler.post { onPenUp() }
+        }
+
+        override fun onPenActive(touchPoint: TouchPoint) {
+            handler.post { onPenNear() }
         }
 
         override fun onRawDrawingTouchPointMoveReceived(touchPoint: TouchPoint) {}
@@ -319,9 +336,14 @@ internal class OnyxsdkPenArea(context: Context, messenger: BinaryMessenger, id: 
         touchHelper.setRawDrawingEnabled(false)
         EpdController.invalidate(view, UpdateMode.GU)
         if (strokeStyle == StrokeStyle.Disabled) return
+        pausePen(SHOW_PAGE_MS)
+    }
+
+    private fun pausePen(durationMs: Long) {
         isShowingPage = true
+        pausedAt = SystemClock.uptimeMillis()
         handler.removeCallbacks(resumePen)
-        handler.postDelayed(resumePen, SHOW_PAGE_MS)
+        handler.postDelayed(resumePen, durationMs)
     }
 
     /** Uses the screen's fast animation mode until the page stops moving. */
@@ -346,11 +368,20 @@ internal class OnyxsdkPenArea(context: Context, messenger: BinaryMessenger, id: 
         showPage()
     }
 
-    /** Gets the pen ready early when it arrives during or just after a scroll. */
+    /** Gets the pen ready before it touches, if raw drawing is paused. */
     private fun onPenNear() {
-        if (!isOpen || !isMoving) return
-        handler.removeCallbacks(stopMoving)
-        endMoving()
+        val now = SystemClock.uptimeMillis()
+        penSeenAt = now
+        if (!isOpen || isPenDown) return
+        if (isMoving) {
+            handler.removeCallbacks(stopMoving)
+            endMoving()
+        } else if (isShowingPage) {
+            handler.removeCallbacks(resumePen)
+            handler.postDelayed(resumePen, maxOf(0L, pausedAt + MIN_SHOW_PAGE_MS - now))
+            // The page may not have reached the screen, so show it again later.
+            scheduleRefresh(refreshDelayMs)
+        }
     }
 
     /**
@@ -377,6 +408,10 @@ internal class OnyxsdkPenArea(context: Context, messenger: BinaryMessenger, id: 
     companion object {
         /** How long a page takes to reach the screen with raw drawing off. */
         private const val SHOW_PAGE_MS = 300L
+        /** The same, when the pen is about to touch. */
+        private const val MIN_SHOW_PAGE_MS = 100L
+        /** How long after it was last seen that the pen counts as near. */
+        private const val PEN_NEAR_MS = 250L
         /** How long after the last movement the page counts as still. */
         private const val MOVE_SETTLE_MS = 250L
         /** Long enough for Flutter to draw a change before it is shown. */
@@ -405,9 +440,7 @@ internal class OnyxsdkPenArea(context: Context, messenger: BinaryMessenger, id: 
             if (updateRegions(params) && isOpen && !isPenDown && !isMoving) {
                 // Wait for the layout to settle, e.g. while a menu slides open.
                 touchHelper.setRawDrawingEnabled(false)
-                isShowingPage = true
-                handler.removeCallbacks(resumePen)
-                handler.postDelayed(resumePen, REDRAW_MS)
+                pausePen(REDRAW_MS)
             }
             if (old != Triple(strokeStyle, strokeWidth, strokeColor)) {
                 // Turning the pen off mid-stroke means no pen up is reported.

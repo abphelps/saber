@@ -145,13 +145,10 @@ class _OnyxSdkPenAreaState extends State<OnyxSdkPenArea>
     _scheduleUpdate();
   }
 
-  /// Whether the viewport has moved since the pen was last near the screen.
-  var _hasMoved = false;
+  void _onViewportMoved() => _invoke('viewportMoved', null);
 
-  void _onViewportMoved() {
-    _hasMoved = true;
-    _invoke('viewportMoved', null);
-  }
+  /// When the platform side was last told that the pen is near.
+  var _lastPenNear = Duration.zero;
 
   /// Tells the platform side about the pen even while raw drawing is paused,
   /// so that it can be brought back early.
@@ -159,11 +156,12 @@ class _OnyxSdkPenAreaState extends State<OnyxSdkPenArea>
     if (event.kind != .stylus) return;
     switch (event) {
       case PointerHoverEvent():
-        if (!_hasMoved) return;
-        _hasMoved = false;
+        // There can be hundreds of these per second
+        final elapsed = event.timeStamp - _lastPenNear;
+        if (elapsed < const Duration(milliseconds: 30)) return;
+        _lastPenNear = event.timeStamp;
         _invoke('penNear', null);
       case PointerDownEvent():
-        _hasMoved = false;
         _invoke('penDown', null);
       case PointerUpEvent() || PointerCancelEvent():
         _invoke('penUp', null);
